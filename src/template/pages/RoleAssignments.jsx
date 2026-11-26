@@ -3,44 +3,49 @@ import { Navigate } from 'react-router-dom'
 import { listOwners } from '../../api/owner'
 import { isTenantAuthenticated } from '../api/tenantAuth'
 import {
-  createRoleAssignment,
-  deleteRoleAssignment,
-  listRoleAssignments,
+  addGroupMembers,
+  listGroupMembers,
   listRoles,
+  removeGroupMember,
 } from '../api/rolesApi'
+
+function memberLabel(user) {
+  return (
+    user?.full_name ||
+    [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim() ||
+    user?.email ||
+    `User ${user?.id}`
+  )
+}
 
 function RoleAssignments({ embedded = false }) {
   const canAccess = isTenantAuthenticated()
   const [roles, setRoles] = useState([])
   const [users, setUsers] = useState([])
-  const [assignments, setAssignments] = useState([])
+  const [members, setMembers] = useState([])
+  const [selectedGroupId, setSelectedGroupId] = useState('')
   const [selectedUserId, setSelectedUserId] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [statusMessage, setStatusMessage] = useState('')
-  const [form, setForm] = useState({
-    user_id: '',
-    role_id: '',
-    object_type: 'booking.venue',
-    object_id: 1,
-  })
 
   async function loadBase() {
     setIsLoading(true)
     setErrorMessage('')
     try {
-      const [roleList, ownerList] = await Promise.all([listRoles(), listOwners()])
+      const [roleList, ownerList] = await Promise.all([
+        listRoles({ page: 1, pageSize: 100 }),
+        listOwners(),
+      ])
       setRoles(roleList)
       setUsers(ownerList)
-      const firstUserId =
-        ownerList[0]?.id != null ? String(ownerList[0].id) : ''
-      setSelectedUserId((prev) => prev || firstUserId)
-      setForm((prev) => ({
-        ...prev,
-        user_id: prev.user_id || firstUserId,
-        role_id: prev.role_id || (roleList[0]?.id != null ? String(roleList[0].id) : ''),
-      }))
+      const firstGroup =
+        roleList[0]?.id != null ? String(roleList[0].id) : ''
+      setSelectedGroupId((prev) => prev || firstGroup)
+      setSelectedUserId((prev) =>
+        prev || (ownerList[0]?.id != null ? String(ownerList[0].id) : '')
+      )
     } catch (error) {
       setErrorMessage(error.message || 'Could not load assignment data.')
     } finally {
@@ -48,17 +53,17 @@ function RoleAssignments({ embedded = false }) {
     }
   }
 
-  async function loadAssignments(userId) {
-    if (!userId) {
-      setAssignments([])
+  async function loadMembers(groupId) {
+    if (!groupId) {
+      setMembers([])
       return
     }
     setErrorMessage('')
     try {
-      setAssignments(await listRoleAssignments(userId))
+      setMembers(await listGroupMembers(groupId))
     } catch (error) {
-      setAssignments([])
-      setErrorMessage(error.message || 'Could not load role assignments.')
+      setMembers([])
+      setErrorMessage(error.message || 'Could not load group members.')
     }
   }
 
@@ -69,10 +74,10 @@ function RoleAssignments({ embedded = false }) {
   }, [canAccess])
 
   useEffect(() => {
-    if (!canAccess || !selectedUserId) return undefined
-    loadAssignments(selectedUserId)
+    if (!canAccess || !selectedGroupId) return undefined
+    loadMembers(selectedGroupId)
     return undefined
-  }, [canAccess, selectedUserId])
+  }, [canAccess, selectedGroupId])
 
   if (!canAccess && !embedded) {
     return <Navigate to="/login" replace />
@@ -80,31 +85,31 @@ function RoleAssignments({ embedded = false }) {
 
   async function handleAssign(event) {
     event.preventDefault()
+    if (!selectedGroupId || !selectedUserId) return
     setIsSaving(true)
     setErrorMessage('')
     setStatusMessage('')
     try {
-      await createRoleAssignment(form)
-      setStatusMessage('Role assigned.')
-      setSelectedUserId(String(form.user_id))
-      await loadAssignments(form.user_id)
+      await addGroupMembers(selectedGroupId, [selectedUserId])
+      setStatusMessage('Member added to group.')
+      await loadMembers(selectedGroupId)
     } catch (error) {
-      setErrorMessage(error.message || 'Could not assign role.')
+      setErrorMessage(error.message || 'Could not add member.')
     } finally {
       setIsSaving(false)
     }
   }
 
-  async function handleRevoke(assignmentId) {
-    if (!window.confirm('Revoke this role assignment?')) return
+  async function handleRemove(userId) {
+    if (!window.confirm('Remove this member from the group?')) return
     setIsSaving(true)
     setErrorMessage('')
     try {
-      await deleteRoleAssignment(assignmentId)
-      setStatusMessage('Assignment revoked.')
-      await loadAssignments(selectedUserId)
+      await removeGroupMember(selectedGroupId, userId)
+      setStatusMessage('Member removed.')
+      await loadMembers(selectedGroupId)
     } catch (error) {
-      setErrorMessage(error.message || 'Could not revoke assignment.')
+      setErrorMessage(error.message || 'Could not remove member.')
     } finally {
       setIsSaving(false)
     }
@@ -131,54 +136,56 @@ function RoleAssignments({ embedded = false }) {
       ) : null}
 
       <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <label htmlFor="assignment-user-filter" className="block text-sm font-semibold text-slate-800">
-          View assignments for user
+        <label htmlFor="assignment-group" className="block text-sm font-semibold text-slate-800">
+          Permission group
         </label>
         <select
-          id="assignment-user-filter"
+          id="assignment-group"
           className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-          value={selectedUserId}
-          onChange={(event) => setSelectedUserId(event.target.value)}
+          value={selectedGroupId}
+          onChange={(event) => setSelectedGroupId(event.target.value)}
         >
-          <option value="">Select user</option>
-          {users.map((user) => (
-            <option key={user.id || user.email} value={String(user.id)}>
-              {user.full_name || user.email} ({user.id})
+          <option value="">Select group</option>
+          {roles.map((role) => (
+            <option key={role.id || role.name} value={String(role.id)}>
+              {role.name || `Group ${role.id}`}
             </option>
           ))}
         </select>
 
-        {!selectedUserId ? (
-          <p className="mt-4 text-sm text-slate-500">Choose a user to list assignments.</p>
-        ) : assignments.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-500">No assignments for this user.</p>
+        {!selectedGroupId ? (
+          <p className="mt-4 text-sm text-slate-500">Choose a group to list members.</p>
+        ) : members.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-500">No members in this group.</p>
         ) : (
           <ul className="mt-4 space-y-3">
-            {assignments.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 px-3 py-3"
-              >
-                <div>
-                  <p className="font-semibold text-slate-900">
-                    {item.role?.name || item.role_name || `Role ${item.role_id}`}
-                  </p>
-                  <p className="text-sm text-slate-500">
-                    {item.object_type || '—'} #{item.object_id ?? '—'}
-                  </p>
-                </div>
-                {item.id ? (
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    className="rounded-full border border-rose-200 px-3 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-50"
-                    onClick={() => handleRevoke(item.id)}
-                  >
-                    Revoke
-                  </button>
-                ) : null}
-              </li>
-            ))}
+            {members.map((item) => {
+              const user = item?.user || item
+              const id = user?.id ?? item?.user_id ?? item?.id
+              return (
+                <li
+                  key={id}
+                  className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 px-3 py-3"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-900">{memberLabel(user)}</p>
+                    {user?.email ? (
+                      <p className="text-sm text-slate-500">{user.email}</p>
+                    ) : null}
+                  </div>
+                  {id != null ? (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      className="rounded-full border border-rose-200 px-3 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-50"
+                      onClick={() => handleRemove(id)}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </li>
+              )
+            })}
           </ul>
         )}
       </div>
@@ -187,7 +194,27 @@ function RoleAssignments({ embedded = false }) {
         onSubmit={handleAssign}
         className="mt-4 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
       >
-        <h2 className="text-base font-semibold text-slate-900">Assign role</h2>
+        <h2 className="text-base font-semibold text-slate-900">Add member</h2>
+
+        <div>
+          <label htmlFor="assign-group" className="block text-sm font-semibold text-slate-800">
+            Group
+          </label>
+          <select
+            id="assign-group"
+            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
+            value={selectedGroupId}
+            onChange={(event) => setSelectedGroupId(event.target.value)}
+            required
+          >
+            <option value="">Select group</option>
+            {roles.map((role) => (
+              <option key={role.id || role.name} value={String(role.id)}>
+                {role.name || `Group ${role.id}`}
+              </option>
+            ))}
+          </select>
+        </div>
 
         <div>
           <label htmlFor="assign-user" className="block text-sm font-semibold text-slate-800">
@@ -196,73 +223,17 @@ function RoleAssignments({ embedded = false }) {
           <select
             id="assign-user"
             className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-            value={form.user_id}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, user_id: event.target.value }))
-            }
+            value={selectedUserId}
+            onChange={(event) => setSelectedUserId(event.target.value)}
             required
           >
             <option value="">Select user</option>
             {users.map((user) => (
               <option key={user.id || user.email} value={String(user.id)}>
-                {user.full_name || user.email}
+                {memberLabel(user)}
               </option>
             ))}
           </select>
-        </div>
-
-        <div>
-          <label htmlFor="assign-role" className="block text-sm font-semibold text-slate-800">
-            Role
-          </label>
-          <select
-            id="assign-role"
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-            value={form.role_id}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, role_id: event.target.value }))
-            }
-            required
-          >
-            <option value="">Select role</option>
-            {roles.map((role) => (
-              <option key={role.id || role.code} value={String(role.id)}>
-                {role.name || role.code}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="assign-object-type" className="block text-sm font-semibold text-slate-800">
-            Object type
-          </label>
-          <input
-            id="assign-object-type"
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-            value={form.object_type}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, object_type: event.target.value }))
-            }
-            placeholder="booking.venue"
-            required
-          />
-        </div>
-
-        <div>
-          <label htmlFor="assign-object-id" className="block text-sm font-semibold text-slate-800">
-            Object ID
-          </label>
-          <input
-            id="assign-object-id"
-            type="number"
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-            value={form.object_id}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, object_id: Number(event.target.value) }))
-            }
-            required
-          />
         </div>
 
         <button
@@ -270,7 +241,7 @@ function RoleAssignments({ embedded = false }) {
           disabled={isSaving}
           className="inline-flex min-h-11 items-center justify-center rounded-full bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
         >
-          {isSaving ? 'Assigning…' : 'Assign role'}
+          {isSaving ? 'Adding…' : 'Add to group'}
         </button>
       </form>
     </>
@@ -283,9 +254,9 @@ function RoleAssignments({ embedded = false }) {
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-teal-700">
         Access
       </p>
-      <h1 className="mt-2 text-2xl font-bold text-slate-900">Role assignments</h1>
+      <h1 className="mt-2 text-2xl font-bold text-slate-900">Assignments</h1>
       <p className="mt-2 text-sm text-slate-600">
-        Assign roles to users on objects within this tenant.
+        Add or remove users from permission groups.
       </p>
       <div className="mt-6">{content}</div>
     </div>

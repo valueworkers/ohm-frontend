@@ -21,6 +21,7 @@ function permissionId(item) {
 
 function rolePermissionList(role) {
   if (Array.isArray(role?.permission_details)) return role.permission_details
+  if (Array.isArray(role?.permissions_detail)) return role.permissions_detail
   if (Array.isArray(role?.permissions)) return role.permissions
   return []
 }
@@ -42,9 +43,7 @@ function Roles({ embedded = false }) {
   const [statusMessage, setStatusMessage] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState({
-    code: '',
     name: '',
-    rank: 30,
     permissions: [],
   })
 
@@ -59,8 +58,8 @@ function Roles({ embedded = false }) {
             label:
               item?.name ||
               item?.label ||
+              item?.codename ||
               item?.code ||
-              item?.key ||
               `Permission ${id}`,
           }
         })
@@ -73,8 +72,8 @@ function Roles({ embedded = false }) {
     setErrorMessage('')
     try {
       const [roleList, permissionList] = await Promise.all([
-        listRoles(),
-        listPermissions(),
+        listRoles({ page: 1, pageSize: 100 }),
+        listPermissions({ page: 1, pageSize: 100 }),
       ])
       setRoles(roleList)
       setPermissions(permissionList)
@@ -98,9 +97,7 @@ function Roles({ embedded = false }) {
   function resetForm() {
     setEditingId(null)
     setForm({
-      code: '',
       name: '',
-      rank: 30,
       permissions: [],
     })
   }
@@ -108,9 +105,7 @@ function Roles({ embedded = false }) {
   function startEdit(role) {
     setEditingId(role.id)
     setForm({
-      code: role.code || '',
       name: role.name || '',
-      rank: role.rank ?? 30,
       permissions: rolePermissionIds(role),
     })
     setStatusMessage('')
@@ -159,12 +154,14 @@ function Roles({ embedded = false }) {
       if (editingId) {
         await updateRole(editingId, {
           name: form.name,
-          rank: form.rank,
           permissions: form.permissions,
         })
         setStatusMessage('Role updated.')
       } else {
-        await createRole(form)
+        await createRole({
+          name: form.name,
+          permissions: form.permissions,
+        })
         setStatusMessage('Role created.')
       }
       resetForm()
@@ -177,7 +174,7 @@ function Roles({ embedded = false }) {
   }
 
   async function handleDelete(roleId) {
-    if (!window.confirm('Delete this custom role? Remove its assignments first.')) {
+    if (!window.confirm('Delete this permission group?')) {
       return
     }
     setIsSaving(true)
@@ -226,16 +223,13 @@ function Roles({ embedded = false }) {
             const details = rolePermissionList(role)
             return (
               <li
-                key={role.id || role.code}
+                key={role.id || role.name}
                 className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-slate-900">
-                      {role.name || role.code}
-                    </p>
-                    <p className="text-sm text-slate-500">
-                      Code: {role.code || '—'} · Rank: {role.rank ?? '—'}
+                      {role.name || `Group ${role.id}`}
                     </p>
                     <p className="mt-1 text-xs text-slate-400">
                       {details.length} permission(s)
@@ -244,10 +238,10 @@ function Roles({ embedded = false }) {
                       <ul className="mt-2 flex flex-wrap gap-1.5">
                         {details.slice(0, 8).map((item) => (
                           <li
-                            key={permissionId(item) ?? item.code}
+                            key={permissionId(item) ?? item.codename ?? item.code}
                             className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
                           >
-                            {item.name || item.code || `Permission ${item.id}`}
+                            {item.name || item.codename || item.code || `Permission ${item.id}`}
                           </li>
                         ))}
                         {details.length > 8 ? (
@@ -293,31 +287,6 @@ function Roles({ embedded = false }) {
           {editingId ? 'Edit role' : 'Create role'}
         </h2>
 
-        {editingId ? (
-          <div>
-            <p className="block text-sm font-semibold text-slate-800">Code</p>
-            <p className="mt-1 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
-              {form.code || '—'}
-            </p>
-          </div>
-        ) : (
-          <div>
-            <label htmlFor="role-code" className="block text-sm font-semibold text-slate-800">
-              Code
-            </label>
-            <input
-              id="role-code"
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-              value={form.code}
-              onChange={(event) =>
-                setForm((prev) => ({ ...prev, code: event.target.value.toUpperCase() }))
-              }
-              placeholder="AUDITOR_DEMO"
-              required
-            />
-          </div>
-        )}
-
         <div>
           <label htmlFor="role-name" className="block text-sm font-semibold text-slate-800">
             Name
@@ -329,22 +298,7 @@ function Roles({ embedded = false }) {
             onChange={(event) =>
               setForm((prev) => ({ ...prev, name: event.target.value }))
             }
-            required
-          />
-        </div>
-
-        <div>
-          <label htmlFor="role-rank" className="block text-sm font-semibold text-slate-800">
-            Rank
-          </label>
-          <input
-            id="role-rank"
-            type="number"
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-            value={form.rank}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, rank: Number(event.target.value) }))
-            }
+            placeholder="User Managers"
             required
           />
         </div>
@@ -374,7 +328,7 @@ function Roles({ embedded = false }) {
           {permissionOptions.length === 0 ? (
             <p className="mt-2 text-sm text-slate-500">No permissions returned by the API.</p>
           ) : (
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div className="mt-3 grid max-h-80 gap-2 overflow-y-auto sm:grid-cols-2">
               {permissionOptions.map((item) => (
                 <label
                   key={item.id}
@@ -423,7 +377,7 @@ function Roles({ embedded = false }) {
       </p>
       <h1 className="mt-2 text-2xl font-bold text-slate-900">Roles</h1>
       <p className="mt-2 text-sm text-slate-600">
-        Create and manage custom roles for this tenant workspace.
+        Create and manage permission groups for this tenant workspace.
       </p>
       <div className="mt-6">{content}</div>
     </div>

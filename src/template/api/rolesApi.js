@@ -3,20 +3,12 @@ import { apiRequest } from '../../api/client'
 function asList(data) {
   if (Array.isArray(data)) return data
   if (Array.isArray(data?.results)) return data.results
-  if (Array.isArray(data?.roles)) return data.roles
+  if (Array.isArray(data?.groups)) return data.groups
   if (Array.isArray(data?.permissions)) return data.permissions
-  if (Array.isArray(data?.assignments)) return data.assignments
+  if (Array.isArray(data?.members)) return data.members
+  if (Array.isArray(data?.users)) return data.users
   if (Array.isArray(data?.data)) return data.data
   return []
-}
-
-export async function listRoles() {
-  const data = await apiRequest('api/roles/', { auth: true })
-  return asList(data)
-}
-
-export async function getRole(roleId) {
-  return apiRequest(`api/roles/${roleId}/`, { auth: true })
 }
 
 function toPermissionIds(permissions) {
@@ -34,67 +26,109 @@ function toPermissionIds(permissions) {
     .filter((id) => id != null)
 }
 
-export async function createRole(payload) {
-  return apiRequest('api/roles/', {
-    auth: true,
-    method: 'POST',
-    body: JSON.stringify({
-      code: String(payload.code || '').trim(),
-      name: String(payload.name || '').trim(),
-      rank: Number(payload.rank),
-      permissions: toPermissionIds(payload.permissions),
-    }),
-  })
-}
-
-export async function updateRole(roleId, payload) {
-  return apiRequest(`api/roles/${roleId}/`, {
-    auth: true,
-    method: 'PATCH',
-    body: JSON.stringify({
-      name: String(payload.name || '').trim(),
-      rank: Number(payload.rank),
-      permissions: toPermissionIds(payload.permissions),
-    }),
-  })
-}
-
-export async function deleteRole(roleId) {
-  return apiRequest(`api/roles/${roleId}/`, {
-    auth: true,
-    method: 'DELETE',
-  })
-}
-
-export async function listPermissions() {
-  const data = await apiRequest('api/roles/permissions/', { auth: true })
-  return asList(data)
-}
-
-export async function listRoleAssignments(userId) {
+/** GET /api/groups/ — List permission groups */
+export async function listRoles({ page = 1, pageSize = 100 } = {}) {
   const data = await apiRequest(
-    `api/role-assignments/?user_id=${encodeURIComponent(String(userId))}`,
+    `api/groups/?page=${encodeURIComponent(page)}&page_size=${encodeURIComponent(pageSize)}`,
     { auth: true }
   )
   return asList(data)
 }
 
-export async function createRoleAssignment(payload) {
-  return apiRequest('api/role-assignments/', {
+/** GET /api/groups/{groupId}/ */
+export async function getRole(groupId) {
+  return apiRequest(`api/groups/${groupId}/`, { auth: true })
+}
+
+/** POST /api/groups/ — { name, permissions: number[] } */
+export async function createRole(payload) {
+  return apiRequest('api/groups/', {
     auth: true,
     method: 'POST',
     body: JSON.stringify({
-      user_id: String(payload.user_id),
-      role_id: String(payload.role_id),
-      object_type: String(payload.object_type || '').trim(),
-      object_id: Number(payload.object_id),
+      name: String(payload.name || '').trim(),
+      permissions: toPermissionIds(payload.permissions),
     }),
   })
 }
 
-export async function deleteRoleAssignment(assignmentId) {
-  return apiRequest(`api/role-assignments/${assignmentId}/`, {
+/** PATCH /api/groups/{groupId}/ — { name, permissions: number[] } */
+export async function updateRole(groupId, payload) {
+  return apiRequest(`api/groups/${groupId}/`, {
+    auth: true,
+    method: 'PATCH',
+    body: JSON.stringify({
+      name: String(payload.name || '').trim(),
+      permissions: toPermissionIds(payload.permissions),
+    }),
+  })
+}
+
+/** DELETE /api/groups/{groupId}/ */
+export async function deleteRole(groupId) {
+  return apiRequest(`api/groups/${groupId}/`, {
     auth: true,
     method: 'DELETE',
   })
+}
+
+/** GET /api/permissions/ — flat Django permissions list */
+export async function listPermissions({
+  page = 1,
+  pageSize = 100,
+  search = '',
+} = {}) {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  if (search) params.set('search', search)
+
+  const data = await apiRequest(`api/permissions/?${params}`, { auth: true })
+  return asList(data)
+}
+
+/** GET /api/permissions/grouped/ */
+export async function listPermissionsGrouped() {
+  return apiRequest('api/permissions/grouped/', { auth: true })
+}
+
+/** GET /api/groups/{groupId}/users/ */
+export async function listGroupMembers(groupId) {
+  const data = await apiRequest(`api/groups/${groupId}/users/`, { auth: true })
+  return asList(data)
+}
+
+/** POST /api/groups/{groupId}/users/ — { user_ids: [] } */
+export async function addGroupMembers(groupId, userIds) {
+  const ids = (Array.isArray(userIds) ? userIds : [userIds])
+    .map((id) => Number(id))
+    .filter((id) => Number.isFinite(id))
+
+  return apiRequest(`api/groups/${groupId}/users/`, {
+    auth: true,
+    method: 'POST',
+    body: JSON.stringify({ user_ids: ids }),
+  })
+}
+
+/** DELETE /api/groups/{groupId}/users/?user_id= */
+export async function removeGroupMember(groupId, userId) {
+  return apiRequest(
+    `api/groups/${groupId}/users/?user_id=${encodeURIComponent(String(userId))}`,
+    { auth: true, method: 'DELETE' }
+  )
+}
+
+/** @deprecated Prefer listGroupMembers / addGroupMembers / removeGroupMember */
+export async function listRoleAssignments(userId) {
+  return listGroupMembers(userId)
+}
+
+export async function createRoleAssignment() {
+  throw new Error('Use addGroupMembers(groupId, userIds) instead.')
+}
+
+export async function deleteRoleAssignment() {
+  throw new Error('Use removeGroupMember(groupId, userId) instead.')
 }
