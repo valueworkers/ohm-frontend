@@ -45,7 +45,18 @@
   transition: transform 0.45s var(--ease-out);
 }
 
-.navbar-brand:hover .navbar-logo {
+.navbar-logo-img {
+  display: block;
+  height: 2rem;
+  width: auto;
+  max-width: 8rem;
+  object-fit: contain;
+  flex-shrink: 0;
+  transition: transform 0.45s var(--ease-out);
+}
+
+.navbar-brand:hover .navbar-logo,
+.navbar-brand:hover .navbar-logo-img {
   transform: scale(1.06);
 }
 

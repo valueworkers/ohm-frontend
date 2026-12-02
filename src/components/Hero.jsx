@@ -8,7 +8,13 @@ function Hero() {
       <div className="hero-content">
         <p className="hero-eyebrow">One unified platform</p>
         <p id="hero-brand" className="hero-brand">
-          O-HM
+          <img
+            src="/ohm-logo.png"
+            alt="O-HM"
+            className="hero-brand-logo"
+            width={180}
+            height={48}
+          />
         </p>
         <h1 className="hero-title">One platform for complete care management</h1>
         <p className="hero-lead">

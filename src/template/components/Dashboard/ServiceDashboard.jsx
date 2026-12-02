@@ -338,7 +338,7 @@ const ServiceDashboard = () => {
       setServicesError('');
 
       try {
-        const url = `${import.meta.env.VITE_BASEURL_CARE}/management/services/?page_size=${ITEMS_PER_PAGE}`;
+        const url = `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/services/?page_size=${ITEMS_PER_PAGE}`;
         if (signal.aborted) return;
         const response = await axios.get(url, {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -401,7 +401,7 @@ const ServiceDashboard = () => {
     setLoadingMessage(pageUrl ? 'Loading page...' : 'Loading services...');
     setServicesError('');
 
-    const url = pageUrl || `${import.meta.env.VITE_BASEURL_CARE}/management/services/?page_size=${ITEMS_PER_PAGE}`;
+    const url = pageUrl || `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/services/?page_size=${ITEMS_PER_PAGE}`;
     try {
       const response = await axios.get(url, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -462,7 +462,7 @@ const ServiceDashboard = () => {
       setIsLoadingLocations(true);
       try {
         const allResults = [];
-        let url = `${import.meta.env.VITE_BASEURL_CARE}/management/venues/`;
+        let url = `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/`;
         while (url) {
           const response = await axios.get(url, {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -659,7 +659,7 @@ const ServiceDashboard = () => {
 
       // Make API POST request
       const response = await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/services/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/services/`,
         formDataToSend,
         {
           headers: {
@@ -709,7 +709,7 @@ const ServiceDashboard = () => {
     try {
       // Fetch the specific service details from API
       const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/services/${service.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/services/${service.id}/`,
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -872,7 +872,7 @@ const ServiceDashboard = () => {
 
       // Make API PUT request
       const response = await axios.put(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/services/${editingService.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/services/${editingService.id}/`,
         formDataToSend,
         {
           headers: {
@@ -925,7 +925,7 @@ const ServiceDashboard = () => {
       formDataToSend.append('is_active', nextActive ? 'true' : 'false');
 
       await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/services/${serviceId}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/services/${serviceId}/`,
         formDataToSend,
         {
           headers: {
@@ -965,7 +965,7 @@ const ServiceDashboard = () => {
 
     try {
       await axios.delete(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/services/${serviceId}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/services/${serviceId}/`,
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,

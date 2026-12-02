@@ -34,7 +34,7 @@ const daysInMonthByIndex = (monthIndex) => {
 
 const pad2 = (n) => String(n).padStart(2, '0');
 
-/** API /analysis/attendance/ nests days under keys like "Jan-2026" */
+/** API /api/analytics/attendance/ nests days under keys like "Jan-2026" */
 const attendanceApiMonthKey = (am) => {
   if (!am) return '';
   const d = new Date(am.year, am.month, 1);
@@ -187,8 +187,8 @@ const AttendanceMaster = () => {
         const ym = `${activeMonth.year}-${pad2(activeMonth.month + 1)}`;
         const pagingParams = `&page=${page}&page_size=${effectivePageSize}`;
         const searchParams = searchTerm ? `&search=${encodeURIComponent(searchTerm)}` : '';
-        const salaryUrl = `${import.meta.env.VITE_BASEURL_CARE}/analysis/salary/?start_date__gte=${activeMonth.startDate}&end_date__lte=${activeMonth.endDate}${pagingParams}${searchParams}`;
-        const attendanceUrl = `${import.meta.env.VITE_BASEURL_CARE}/analysis/attendance/?start_month=${ym}&end_month=${ym}${pagingParams}${searchParams}`;
+        const salaryUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/analytics/salary/?start_date__gte=${activeMonth.startDate}&end_date__lte=${activeMonth.endDate}${pagingParams}${searchParams}`;
+        const attendanceUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/analytics/attendance/?start_month=${ym}&end_month=${ym}${pagingParams}${searchParams}`;
 
         const [salaryRes, attendanceRes] = await Promise.all([
           axios.get(salaryUrl, { headers: { Authorization: `Bearer ${accessToken}` } }),

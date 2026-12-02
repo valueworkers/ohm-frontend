@@ -789,7 +789,7 @@ const CustomerPayment = () => {
     setIsLoadingPatientDropdown(true);
     try {
       const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/patients/patient_dropdown/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/patients/patient_dropdown/`,
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,

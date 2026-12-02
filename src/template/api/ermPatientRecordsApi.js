@@ -4,7 +4,7 @@ import { ERM_PATIENT_RECORDS_LOCAL_KEY } from '../constants/ermStorage';
 /**
  * ERM patient-record API (Django / care backend).
  *
- * Expected routes (Bearer auth, same as /booking/patients/):
+ * Expected routes (Bearer auth, same as /api/billing/patients/):
  *   GET    {VITE_BASEURL_CARE}/erm/patients/{patientPk}/records/
  *   POST   {VITE_BASEURL_CARE}/erm/patients/{patientPk}/records/
  *   PATCH  {VITE_BASEURL_CARE}/erm/patients/{patientPk}/records/{recordId}/
@@ -37,7 +37,7 @@ export const resolveCareApiPageUrl = (href) => {
 
 const buildPatientDocumentsPageUrl = (patientId, page, pageSize, titleSearch) => {
   const base = getBase();
-  const built = new URL(`${base}/booking/patients-documents/`);
+  const built = new URL(`${base}/api/billing/patient-documents/`);
   const id = String(patientId ?? '').trim();
   if (id) built.searchParams.set('patient', id);
   built.searchParams.set('page', String(page));
@@ -152,7 +152,7 @@ export async function searchPatients({
   const q = String(search || '').trim();
   let requestUrl = String(pageUrl || '').trim();
   if (!requestUrl) {
-    const built = new URL(`${base}/booking/patients/`);
+    const built = new URL(`${base}/api/billing/patients/`);
     if (q) {
       built.searchParams.set('search', q);
     } else {
@@ -175,7 +175,7 @@ export async function searchPatients({
 
   let next = resolveCareApiPageUrl(data.next);
   if (!next && !q && current_page < total_pages) {
-    const built = new URL(`${base}/booking/patients/`);
+    const built = new URL(`${base}/api/billing/patients/`);
     built.searchParams.set('page_size', String(pageSizeNum));
     built.searchParams.set('page', String(current_page + 1));
     next = built.toString();
@@ -264,7 +264,7 @@ const pagesFromApiRow = (row) => {
   return [{ id: `api-page-${row?.id}`, dataUrl: fileUrl, fileName, mimeType: mimeFromFileName(fileName) }];
 };
 
-/** GET /booking/patients/{id}/documents/ — paginated patient file list. */
+/** GET /api/billing/patients/{id}/documents/ — paginated patient file list. */
 export function mapPatientDocumentFromApi(row) {
   const pages = pagesFromApiRow(row);
   const fileUrl = pages[0]?.dataUrl || String(row?.file || '').trim();
@@ -355,7 +355,7 @@ export async function fetchPatientDocuments(
  * Backend has changed: `patient` is now passed in multipart form-data (not in the URL path).
  *
  * New:
- *   POST {VITE_BASEURL_CARE}/booking/patients-documents/
+ *   POST {VITE_BASEURL_CARE}/api/billing/patient-documents/
  *   multipart: patient, title, remarks, files (repeat key per file)
  */
 export async function createPatientDocument(patientPk, { title, remarks = '', files, file }) {
@@ -391,7 +391,7 @@ export async function createPatientDocument(patientPk, { title, remarks = '', fi
     throw err;
   }
 
-  const urlNew = `${base}/booking/patients-documents/`;
+  const urlNew = `${base}/api/billing/patient-documents/`;
   const token = getToken();
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   let res;
@@ -407,7 +407,7 @@ export async function createPatientDocument(patientPk, { title, remarks = '', fi
   return mapPatientDocumentFromApi(row);
 }
 
-/** PATCH /booking/patients/{patient_id}/documents/{document_id}/ — multipart: title, remarks, files (optional) */
+/** PATCH /api/billing/patients/{patient_id}/documents/{document_id}/ — multipart: title, remarks, files (optional) */
 export async function updatePatientDocument(
   patientPk,
   documentId,
@@ -446,7 +446,7 @@ export async function updatePatientDocument(
     for (const f of fileList) formData.append('files', f);
   }
 
-  const url = `${base}/booking/patients/${encodeURIComponent(patientId)}/documents/${encodeURIComponent(docId)}/`;
+  const url = `${base}/api/billing/patients/${encodeURIComponent(patientId)}/documents/${encodeURIComponent(docId)}/`;
   const token = getToken();
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   let res;
@@ -466,8 +466,8 @@ export async function updatePatientDocument(
  * DELETE patient document.
  *
  * Backend changed:
- * - old: DELETE /booking/patients/{patient_id}/documents/{document_id}/
- * - new: DELETE /booking/patients-documents/{document_id}/
+ * - old: DELETE /api/billing/patients/{patient_id}/documents/{document_id}/
+ * - new: DELETE /api/billing/patient-documents/{document_id}/
  *   and patient id is provided via query param `patient` (not in the path).
  */
 export async function deletePatientDocumentFromApi(patientPk, documentId) {
@@ -477,9 +477,9 @@ export async function deletePatientDocumentFromApi(patientPk, documentId) {
   const docId = String(documentId ?? '').trim();
   if (!patientId || !docId) throw new Error('Patient and document are required.');
 
-  const urlNewBase = `${base}/booking/patients-documents/${encodeURIComponent(docId)}/`;
+  const urlNewBase = `${base}/api/billing/patient-documents/${encodeURIComponent(docId)}/`;
   const urlNew = `${urlNewBase}?patient=${encodeURIComponent(patientId)}`;
-  const urlOld = `${base}/booking/patients/${encodeURIComponent(patientId)}/documents/${encodeURIComponent(docId)}/`;
+  const urlOld = `${base}/api/billing/patients/${encodeURIComponent(patientId)}/documents/${encodeURIComponent(docId)}/`;
 
   try {
     await axios.delete(urlNew, { headers: authHeaders() });

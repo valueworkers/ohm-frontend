@@ -88,10 +88,12 @@ export const getEmployeeStatusLabel = (value) => {
   return value ? String(value) : '';
 };
 
-export const EMPLOYEES_LIST_PATH = '/accounts/employees/';
+export const EMPLOYEES_LIST_PATH = '/api/auth/employees/';
 export const EMPLOYEE_USER_TYPE_STAFF = 'VSRE_STAFF';
 export const EMPLOYEE_USER_TYPE_MANAGER = 'VSRE_MANAGER';
 export const EMPLOYEE_USER_TYPE_LINE_MANAGER = 'LINE_MANAGER';
+export const EMPLOYEE_DEFAULT_ORDERING = 'last_name';
+export const EMPLOYEE_DEFAULT_PAGE_SIZE = 20;
 
 export const EMPLOYEE_TYPE_OPTIONS = [
   { value: EMPLOYEE_USER_TYPE_STAFF, label: 'Staff' },
@@ -106,8 +108,10 @@ export const EMPLOYEE_CREATE_USER_TYPE_OPTIONS = [
 ];
 
 export const EMPLOYEE_NAME_ORDERING_OPTIONS = [
-  { value: 'first_name', label: 'A to Z' },
-  { value: '-first_name', label: 'Z to A' },
+  { value: 'last_name', label: 'Last name A–Z' },
+  { value: '-last_name', label: 'Last name Z–A' },
+  { value: 'first_name', label: 'First name A–Z' },
+  { value: '-first_name', label: 'First name Z–A' },
 ];
 
 export const EMPLOYEE_PAGE_SIZE_OPTIONS = [
@@ -206,11 +210,11 @@ export const buildEmployeesListUrl = (
     ordering
   );
 
-/** @deprecated Use buildEmployeesListUrl — both roles now share /accounts/employees/ */
+/** @deprecated Use buildEmployeesListUrl — both roles now share /api/auth/employees/ */
 export const buildVsreStaffListUrl = (href, searchQuery, category, status) =>
   buildEmployeesListUrl(href, searchQuery, category, status, EMPLOYEE_USER_TYPE_STAFF);
 
-/** @deprecated Use buildEmployeesListUrl — both roles now share /accounts/employees/ */
+/** @deprecated Use buildEmployeesListUrl — both roles now share /api/auth/employees/ */
 export const buildVsreManagerListUrl = (href, searchQuery, category, status) =>
   buildEmployeesListUrl(href, searchQuery, category, status, EMPLOYEE_USER_TYPE_MANAGER);
 
@@ -223,12 +227,20 @@ export const getEmployeeTypeLabel = (userType) => {
   return key.replace(/^VSRE_/, '').replace(/_/g, ' ');
 };
 
-/** Ensure a pagination/search URL targets /accounts/employees/ with the given user_type. */
+/** Ensure a pagination/search URL targets /api/auth/employees/ with the given user_type. */
 export const ensureEmployeesListUrl = (urlOrHref, userType, searchQuery = '') => {
   const careBase = String(import.meta.env.VITE_BASEURL_CARE || '').replace(/\/$/, '');
   let raw = String(urlOrHref || '').trim();
   if (!raw) {
-    return buildEmployeesListUrl(null, searchQuery, '', '', userType);
+    return buildEmployeesListUrl(
+      null,
+      searchQuery,
+      '',
+      '',
+      userType,
+      EMPLOYEE_DEFAULT_PAGE_SIZE,
+      EMPLOYEE_DEFAULT_ORDERING
+    );
   }
   if (!/^https?:\/\//i.test(raw)) {
     raw = `${careBase}${raw.startsWith('/') ? raw : `/${raw}`}`;
@@ -236,11 +248,14 @@ export const ensureEmployeesListUrl = (urlOrHref, userType, searchQuery = '') =>
 
   try {
     const urlObj = new URL(raw);
-    if (urlObj.pathname.includes('/vsre-staff/') || urlObj.pathname.includes('/vsre-manager/')) {
-      urlObj.pathname = '/accounts/employees/';
-    }
-    if (!urlObj.pathname.includes('/accounts/employees')) {
-      urlObj.pathname = '/accounts/employees/';
+    const path = urlObj.pathname || '';
+    if (
+      path.includes('/vsre-staff/') ||
+      path.includes('/vsre-manager/') ||
+      path.includes('/accounts/employees') ||
+      !path.includes('/api/auth/employees')
+    ) {
+      urlObj.pathname = EMPLOYEES_LIST_PATH;
     }
     const type = String(userType || '').trim().toUpperCase();
     if (type) urlObj.searchParams.set('user_type', type);
@@ -248,8 +263,22 @@ export const ensureEmployeesListUrl = (urlOrHref, userType, searchQuery = '') =>
     if (search && !urlObj.searchParams.has('search')) {
       urlObj.searchParams.set('search', search);
     }
+    if (!urlObj.searchParams.has('page_size')) {
+      urlObj.searchParams.set('page_size', String(EMPLOYEE_DEFAULT_PAGE_SIZE));
+    }
+    if (!urlObj.searchParams.has('ordering')) {
+      urlObj.searchParams.set('ordering', EMPLOYEE_DEFAULT_ORDERING);
+    }
     return urlObj.toString();
   } catch {
-    return buildEmployeesListUrl(null, searchQuery, '', '', userType);
+    return buildEmployeesListUrl(
+      null,
+      searchQuery,
+      '',
+      '',
+      userType,
+      EMPLOYEE_DEFAULT_PAGE_SIZE,
+      EMPLOYEE_DEFAULT_ORDERING
+    );
   }
 };

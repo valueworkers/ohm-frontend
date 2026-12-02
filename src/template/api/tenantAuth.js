@@ -29,7 +29,7 @@ export async function tenantLoginWithPassword({ username, password }) {
 }
 
 export async function tenantRequestLoginOtp({ username }) {
-  return tenantRequest('api/auth/otp/', {
+  return tenantRequest('api/auth/request-otp/', {
     method: 'POST',
     body: JSON.stringify({
       username,
@@ -50,7 +50,7 @@ export async function tenantLoginWithOtp({ username, otp }) {
 }
 
 export async function tenantRequestPasswordResetOtp({ username }) {
-  return tenantRequest('api/auth/otp/', {
+  return tenantRequest('api/auth/request-otp/', {
     method: 'POST',
     body: JSON.stringify({
       username,
@@ -66,6 +66,23 @@ export async function tenantResetPassword({ username, otp, newPassword }) {
       username,
       otp,
       new_password: newPassword,
+    }),
+  })
+}
+
+/** POST /api/auth/customers/ — Create customer (Public) */
+export async function tenantSignupCustomer(payload = {}) {
+  return tenantRequest('api/auth/customers/', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: String(payload.email || '').trim(),
+      password: String(payload.password || ''),
+      confirm_password: String(payload.confirm_password || payload.confirmPassword || ''),
+      first_name: String(payload.first_name || '').trim(),
+      middle_name: String(payload.middle_name || '').trim(),
+      last_name: String(payload.last_name || '').trim(),
+      mobile_number: String(payload.mobile_number || '').trim(),
+      city: String(payload.city || '').trim(),
     }),
   })
 }
@@ -103,6 +120,7 @@ export function saveTenantAuthSession(payload) {
         ...rawUser,
         role,
         primary_role: rawUser.primary_role ?? role,
+        user_type: rawUser.user_type || role,
         full_name: buildDisplayName(rawUser),
       }
     : null

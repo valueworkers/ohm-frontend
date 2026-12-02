@@ -85,7 +85,7 @@ const LocationPackage = () => {
     setIsLoadingLocations(true);
     setLocationError('');
     try {
-      const response = await axios.get(`${baseUrl()}/booking/location/`, {
+      const response = await axios.get(`${baseUrl()}/api/billing/locations/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const results = response.data?.results ?? (Array.isArray(response.data) ? response.data : []);
@@ -123,7 +123,7 @@ const LocationPackage = () => {
     setIsLoadingVenues(true);
     setVenuesError('');
     try {
-      const response = await axios.get(`${baseUrl()}/booking/public-venues/venue_dropdown`, {
+      const response = await axios.get(`${baseUrl()}/api/catalog/venues/dropdown`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const venuesData = Array.isArray(response.data) ? response.data : (response.data?.results ?? []);
@@ -154,7 +154,7 @@ const LocationPackage = () => {
     setIsLoadingServiceTypeServices(true);
     setServiceTypeServicesError('');
     try {
-      const response = await axios.get(`${baseUrl()}/management/services/service_dropdown/`, {
+      const response = await axios.get(`${baseUrl()}/api/catalog/services/dropdown/`, {
         params: { service_type: type },
         headers: { Authorization: `Bearer ${accessToken}` },
       });
@@ -189,7 +189,7 @@ const LocationPackage = () => {
     setIsLoadingClientServices(true);
     setClientServicesError('');
     try {
-      const response = await axios.get(`${baseUrl()}/management/services/service_dropdown/`, {
+      const response = await axios.get(`${baseUrl()}/api/catalog/services/dropdown/`, {
         params: { service_type: 'CLIENT_SIDE' },
         headers: { Authorization: `Bearer ${accessToken}` },
       });
@@ -225,7 +225,7 @@ const LocationPackage = () => {
     setServiceError('');
     
     try {
-      const response = await axios.get(`${baseUrl()}/management/services/?venue__location=${locationId}`, {
+      const response = await axios.get(`${baseUrl()}/api/catalog/services/?venue__location=${locationId}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       
@@ -366,9 +366,9 @@ const LocationPackage = () => {
     }
     
     try {
-      // API format: /booking/packages/by_belongs_to/?id={id}&entity={entity}
+      // API format: /api/billing/packages/by_belongs_to/?id={id}&entity={entity}
       const response = await axios.get(
-        `${baseUrl()}/booking/packages/by_belongs_to/?id=${encodeURIComponent(id)}&entity=${entity}`,
+        `${baseUrl()}/api/billing/packages/by_belongs_to/?id=${encodeURIComponent(id)}&entity=${entity}`,
         { headers: { Authorization: `Bearer ${accessToken}` } }
       );
       const raw = response.data;
@@ -477,7 +477,7 @@ const LocationPackage = () => {
     setLocationError('');
     try {
       const response = await axios.post(
-        `${baseUrl()}/booking/location/`,
+        `${baseUrl()}/api/billing/locations/`,
         {
           location_type: payload.location_type === 'Partners' ? 'CLIENT' : (payload.location_type === 'In_House' ? 'IN_HOUSE' : (payload.location_type || 'IN_HOUSE')),
           building_name: payload.building_name || '',
@@ -537,7 +537,7 @@ const LocationPackage = () => {
     setIsDeletingLocation(true);
     setLocationError('');
     try {
-      await axios.delete(`${baseUrl()}/booking/location/${locationKey}/`, {
+      await axios.delete(`${baseUrl()}/api/billing/locations/${locationKey}/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (location === locationKey) {
@@ -633,7 +633,7 @@ const LocationPackage = () => {
         period: String(pkg.period ?? 'DAILY').toUpperCase(),
         belongs_to_type: 'service',
       };
-      const response = await axios.post(`${baseUrl()}/booking/packages/`, payload, {
+      const response = await axios.post(`${baseUrl()}/api/billing/packages/`, payload, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const created = response.data;
@@ -710,7 +710,7 @@ const LocationPackage = () => {
         belongs_to_type: 'service',
       };
       
-      const response = await axios.patch(`${baseUrl()}/booking/packages/${pkgId}/`, payload, {
+      const response = await axios.patch(`${baseUrl()}/api/billing/packages/${pkgId}/`, payload, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const updated = response.data;
@@ -765,7 +765,7 @@ const LocationPackage = () => {
     setDeletingPackageId(pkgId);
     setPackagesError('');
     try {
-      await axios.delete(`${baseUrl()}/booking/packages/${pkgId}/`, {
+      await axios.delete(`${baseUrl()}/api/billing/packages/${pkgId}/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       

@@ -22,7 +22,7 @@ export async function loginWithPassword({ username, password }) {
 }
 
 export async function requestLoginOtp({ username }) {
-  return apiRequest('api/auth/otp/', {
+  return apiRequest('api/auth/request-otp/', {
     method: 'POST',
     body: JSON.stringify({
       username,
@@ -43,7 +43,7 @@ export async function loginWithOtp({ username, otp }) {
 }
 
 export async function requestPasswordResetOtp({ username }) {
-  return apiRequest('api/auth/otp/', {
+  return apiRequest('api/auth/request-otp/', {
     method: 'POST',
     body: JSON.stringify({
       username,

@@ -11,7 +11,7 @@ import {
   resolveEmployeePageSize,
 } from '../../utils/employeeListQuery';
 
-const EMPLOYEE_PAYROLL_PATH = '/payroll/employee-payroll/';
+const EMPLOYEE_PAYROLL_PATH = '/api/payroll/employee-payroll/';
 
 const SALARY_TYPE_OPTIONS = [
   { value: 'MONTHLY', label: 'Monthly' },
@@ -294,7 +294,7 @@ const Payroll = ({ isVsreOwner, attendanceRecords = {} }) => {
     const headers = getAuthHeaders();
     if (!headers) throw new Error('Authorization token missing. Please log in again.');
     const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-    const response = await axios.get(`${baseUrl}/payroll/salary-structures/?user_id=${userId}`, {
+    const response = await axios.get(`${baseUrl}/api/payroll/salary-structures/?user_id=${userId}`, {
       headers: { Authorization: headers.Authorization },
     });
     return extractArray(response.data);
@@ -608,11 +608,11 @@ const Payroll = ({ isVsreOwner, attendanceRecords = {} }) => {
       };
 
       if (isAdd) {
-        await axios.post(`${baseUrl}/payroll/salary-structures/?user_id=${employee.id}`, payload, {
+        await axios.post(`${baseUrl}/api/payroll/salary-structures/?user_id=${employee.id}`, payload, {
           headers,
         });
       } else {
-        await axios.patch(`${baseUrl}/payroll/salary-structures/${structureId}/`, payload, {
+        await axios.patch(`${baseUrl}/api/payroll/salary-structures/${structureId}/`, payload, {
           headers,
         });
       }
@@ -725,7 +725,7 @@ const Payroll = ({ isVsreOwner, attendanceRecords = {} }) => {
     setStructureDelete((prev) => ({ ...prev, deleting: true, error: '' }));
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      await axios.delete(`${baseUrl}/payroll/salary-structures/${structureDelete.selectedId}/`, {
+      await axios.delete(`${baseUrl}/api/payroll/salary-structures/${structureDelete.selectedId}/`, {
         headers: { Authorization: headers.Authorization },
       });
       setStructureDelete({

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { listOwners } from '../../api/owner'
 import { isTenantAuthenticated } from '../api/tenantAuth'
 import {
   addGroupMembers,
   listGroupMembers,
   listRoles,
+  listUsers,
   removeGroupMember,
 } from '../api/rolesApi'
 
@@ -34,17 +34,17 @@ function RoleAssignments({ embedded = false }) {
     setIsLoading(true)
     setErrorMessage('')
     try {
-      const [roleList, ownerList] = await Promise.all([
+      const [roleList, userList] = await Promise.all([
         listRoles({ page: 1, pageSize: 100 }),
-        listOwners(),
+        listUsers({ page: 1, pageSize: 100 }),
       ])
       setRoles(roleList)
-      setUsers(ownerList)
+      setUsers(userList)
       const firstGroup =
         roleList[0]?.id != null ? String(roleList[0].id) : ''
       setSelectedGroupId((prev) => prev || firstGroup)
       setSelectedUserId((prev) =>
-        prev || (ownerList[0]?.id != null ? String(ownerList[0].id) : '')
+        prev || (userList[0]?.id != null ? String(userList[0].id) : '')
       )
     } catch (error) {
       setErrorMessage(error.message || 'Could not load assignment data.')

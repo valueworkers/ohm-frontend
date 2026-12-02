@@ -362,7 +362,7 @@ const InHouse = () => {
         options.search !== undefined ? String(options.search || '').trim() : null
       let apiUrl = url
       if (!apiUrl) {
-        const base = `${import.meta.env.VITE_BASEURL_CARE}/booking/patients/`
+        const base = `${import.meta.env.VITE_BASEURL_CARE}/api/billing/patients/`
         if (searchQ) {
           const built = new URL(base)
           built.searchParams.set('search', searchQ)
@@ -1596,7 +1596,7 @@ const InHouse = () => {
       }
       
       const response = await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/patients/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/patients/`,
         formData,
         {
           headers: {
@@ -1716,7 +1716,7 @@ const InHouse = () => {
       }
       
       const response = await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/patients/${patientId}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/patients/${patientId}/`,
         formData,
         {
           headers: {
@@ -1755,7 +1755,7 @@ const InHouse = () => {
 
     try {
       const response = await axios.delete(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/patients/${patientId}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/patients/${patientId}/`,
         {
           headers: {
             'Authorization': `Bearer ${accessToken}`
@@ -1787,7 +1787,7 @@ const InHouse = () => {
     formData.append('id_proof', idProof || '')
     formData.append('id_proof_number', idProofNumber || '')
     const response = await axios.patch(
-      `${import.meta.env.VITE_BASEURL_CARE}/booking/patients/${patientId}/`,
+      `${import.meta.env.VITE_BASEURL_CARE}/api/billing/patients/${patientId}/`,
       formData,
       {
         headers: {

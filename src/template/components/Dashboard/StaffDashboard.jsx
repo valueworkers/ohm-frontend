@@ -634,7 +634,7 @@ const StaffDashboard = () => {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [userTypeFilter, setUserTypeFilter] = useState('');
-  const [nameOrdering, setNameOrdering] = useState('');
+  const [nameOrdering, setNameOrdering] = useState('last_name');
   const [pageSize, setPageSize] = useState(20);
   const [columnOrder, setColumnOrder] = useState(() => loadEmployeeColumnOrder());
   const [columnVisibility, setColumnVisibility] = useState(() => loadEmployeeColumnVisibility());
@@ -1328,7 +1328,7 @@ const StaffDashboard = () => {
       }
 
       const response = await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/accounts/employees/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/auth/employees/`,
         payload,
         {
           headers,
@@ -1431,7 +1431,7 @@ const StaffDashboard = () => {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
       const statusPayload = buildEmployeeStatusApiFlags(statusValue);
       await axios.patch(
-        `${baseUrl}/accounts/employees/${staffMember.id}/`,
+        `${baseUrl}/api/auth/employees/${staffMember.id}/`,
         statusPayload,
         {
           headers: {
@@ -1512,7 +1512,7 @@ const StaffDashboard = () => {
 
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      await axios.delete(`${baseUrl}/accounts/employees/${id}/`, {
+      await axios.delete(`${baseUrl}/api/auth/employees/${id}/`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
@@ -1651,7 +1651,7 @@ const StaffDashboard = () => {
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
       await axios.post(
-        `${baseUrl}/accounts/employees/${id}/termination-revoke/`,
+        `${baseUrl}/api/auth/employees/${id}/termination-revoke/`,
         { rehired_status: Boolean(revokeConfirm.rehiredStatus) },
         {
           headers: {
@@ -1706,7 +1706,7 @@ const StaffDashboard = () => {
 
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const apiUrl = `${baseUrl}/accounts/employees/${staffMember.id}/`;
+      const apiUrl = `${baseUrl}/api/auth/employees/${staffMember.id}/`;
 
       const response = await axios.get(apiUrl, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -1769,7 +1769,7 @@ const StaffDashboard = () => {
       }
 
       await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/accounts/employees/${selectedStaffForEdit.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/auth/employees/${selectedStaffForEdit.id}/`,
         payload,
         {
           headers,
@@ -1804,7 +1804,7 @@ const StaffDashboard = () => {
       setIsLoadingStaffDocuments(true);
       try {
         const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-        const response = await axios.get(`${baseUrl}/accounts/user-documents/`, {
+        const response = await axios.get(`${baseUrl}/api/user-documents/`, {
           params: { user: staffId },
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -1823,7 +1823,7 @@ const StaffDashboard = () => {
             if (!documentId) return entry;
             try {
               const detailResponse = await axios.get(
-                `${baseUrl}/accounts/user-documents/${documentId}/`,
+                `${baseUrl}/api/user-documents/${documentId}/`,
                 {
                   headers: {
                     Authorization: `Bearer ${accessToken}`,
@@ -2021,7 +2021,7 @@ const StaffDashboard = () => {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
       if (isEditMode) {
         await axios.patch(
-          `${baseUrl}/accounts/user-documents/${staffDocEditTarget.documentId}/`,
+          `${baseUrl}/api/user-documents/${staffDocEditTarget.documentId}/`,
           formData,
           {
             headers: {
@@ -2030,7 +2030,7 @@ const StaffDashboard = () => {
           }
         );
       } else {
-        await axios.post(`${baseUrl}/accounts/user-documents/`, formData, {
+        await axios.post(`${baseUrl}/api/user-documents/`, formData, {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
@@ -2102,7 +2102,7 @@ const StaffDashboard = () => {
     setStaffDocViewDeleting(true);
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      await axios.delete(`${baseUrl}/accounts/user-documents/${currentDoc.documentId}/`, {
+      await axios.delete(`${baseUrl}/api/user-documents/${currentDoc.documentId}/`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
@@ -2231,7 +2231,7 @@ const StaffDashboard = () => {
 
     try {
       const response = await axios.get(
-        `${baseUrl}/management/assign-users/${entityType}/`,
+        `${baseUrl}/api/catalog/assign-users/${entityType}/`,
         {
           params: { user_id: staffIdForFetch },
           headers: {
@@ -2282,7 +2282,7 @@ const StaffDashboard = () => {
 
     try {
       await axios.post(
-        `${baseUrl}/management/assign-users/${entityType}/`,
+        `${baseUrl}/api/catalog/assign-users/${entityType}/`,
         {
           entity_id: Number(selectedAssignableEntityId),
           employee_ids: assignStaffIds.map(id => Number(id) || id),
@@ -2347,7 +2347,7 @@ const StaffDashboard = () => {
     setIsUnassigningEntity(true);
 
     try {
-      await axios.delete(`${baseUrl}/management/assign-users/${entityType}/`, {
+      await axios.delete(`${baseUrl}/api/catalog/assign-users/${entityType}/`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
@@ -2695,7 +2695,7 @@ const StaffDashboard = () => {
     if (!accessToken) return person;
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const response = await axios.get(`${baseUrl}/accounts/employees/${person.id}/`, {
+      const response = await axios.get(`${baseUrl}/api/auth/employees/${person.id}/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const raw = response.data?.data || response.data;

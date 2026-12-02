@@ -1,35 +1,69 @@
-/** Normalized auth role helpers from `authUser.user_type`. */
+/** Normalized auth role helpers from `user_type` / `primary_role` / `role`. */
 
 export const USER_TYPES = {
   MASTER_ADMIN: 'MASTER_ADMIN',
+  SUPER_ADMIN: 'SUPER_ADMIN',
+  TENANT_ADMIN: 'TENANT_ADMIN',
   VSRE_OWNER: 'VSRE_OWNER',
   VSRE_MANAGER: 'VSRE_MANAGER',
   VSRE_STAFF: 'VSRE_STAFF',
+  OPS_MANAGER: 'OPS_MANAGER',
   CUSTOMER: 'CUSTOMER',
+}
+
+function normalizeRoleCode(role) {
+  if (role == null || role === '') return ''
+  return String(role)
+    .trim()
+    .replace(/[\s-]+/g, '_')
+    .toUpperCase()
 }
 
 export const getUserType = (userOrType) => {
   if (userOrType == null) return ''
-  if (typeof userOrType === 'string') return String(userOrType).trim().toUpperCase()
-  return String(userOrType?.user_type || '').trim().toUpperCase()
+  if (typeof userOrType === 'string') return normalizeRoleCode(userOrType)
+  return normalizeRoleCode(
+    userOrType?.user_type ||
+      userOrType?.primary_role ||
+      userOrType?.role ||
+      userOrType?.role_code ||
+      ''
+  )
 }
 
-export const isMasterAdmin = (userOrType) => getUserType(userOrType) === USER_TYPES.MASTER_ADMIN
+export const isMasterAdmin = (userOrType) => {
+  const type = getUserType(userOrType)
+  return type === USER_TYPES.MASTER_ADMIN || type === USER_TYPES.SUPER_ADMIN
+}
 
 export const isVsreOwner = (userOrType) => getUserType(userOrType) === USER_TYPES.VSRE_OWNER
 
-/** Full dashboard / owner-level privileges: VSRE_OWNER and MASTER_ADMIN. */
-export const hasOwnerPrivileges = (userOrType) => {
+/** Customer portal users (signup / booking customers). */
+export const isCustomer = (userOrType) => getUserType(userOrType) === USER_TYPES.CUSTOMER
+
+export const isTenantAdmin = (userOrType) => {
   const type = getUserType(userOrType)
-  return type === USER_TYPES.VSRE_OWNER || type === USER_TYPES.MASTER_ADMIN
+  return (
+    type === USER_TYPES.TENANT_ADMIN ||
+    type === USER_TYPES.VSRE_OWNER ||
+    type === USER_TYPES.MASTER_ADMIN ||
+    type === USER_TYPES.SUPER_ADMIN ||
+    type === USER_TYPES.OPS_MANAGER ||
+    type === 'OWNER' ||
+    type === 'ADMIN' ||
+    type === 'TENANT_OWNER' ||
+    type === 'OPS_ADMIN'
+  )
 }
 
-/** Manage staff access: owner, master admin, or manager. */
+/** Full dashboard / owner-level privileges for tenant workspace admins. */
+export const hasOwnerPrivileges = (userOrType) => isTenantAdmin(userOrType)
+
+/** Manage staff access: owner, tenant admin, master admin, or manager. */
 export const canManageStaff = (userOrType) => {
   const type = getUserType(userOrType)
   return (
-    type === USER_TYPES.VSRE_OWNER ||
-    type === USER_TYPES.MASTER_ADMIN ||
+    isTenantAdmin(userOrType) ||
     type === USER_TYPES.VSRE_MANAGER
   )
 }
@@ -38,8 +72,7 @@ export const canManageStaff = (userOrType) => {
 export const isCareStaffUser = (userOrType) => {
   const type = getUserType(userOrType)
   return (
-    type === USER_TYPES.VSRE_OWNER ||
-    type === USER_TYPES.MASTER_ADMIN ||
+    isTenantAdmin(userOrType) ||
     type === USER_TYPES.VSRE_MANAGER ||
     type === USER_TYPES.VSRE_STAFF
   )

@@ -1,5 +1,7 @@
 import { Navigate, useSearchParams } from 'react-router-dom'
+import { getAuthSession } from '../../api/auth'
 import { isTenantAuthenticated } from '../api/tenantAuth'
+import { isCustomer } from '../utils/authRoles'
 import Roles from './Roles'
 import CoOwners from './CoOwners'
 import RoleAssignments from './RoleAssignments'
@@ -12,6 +14,7 @@ const TABS = [
 
 function AccessHub() {
   const canAccess = isTenantAuthenticated()
+  const session = getAuthSession()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab =
     TABS.some((tab) => tab.id === searchParams.get('tab'))
@@ -20,6 +23,10 @@ function AccessHub() {
 
   if (!canAccess) {
     return <Navigate to="/login" replace />
+  }
+
+  if (isCustomer(session?.user)) {
+    return <Navigate to="/account" replace />
   }
 
   function selectTab(tabId) {

@@ -110,6 +110,9 @@
 .form-field input[type='text'],
 .form-field input[type='email'],
 .form-field input[type='tel'],
+.form-field input[type='url'],
+.form-field input[type='password'],
+.form-field select,
 .form-field textarea {
   width: 100%;
   min-height: 44px;
@@ -125,6 +128,7 @@
 }
 
 .form-field input:focus,
+.form-field select:focus,
 .form-field textarea:focus {
   border-color: var(--color-primary-mid);
   box-shadow: 0 0 0 3px rgba(126, 181, 177, 0.4);
@@ -330,27 +334,114 @@
 }
 
 .setup-options-row {
-  align-items: start;
+  align-items: end;
 }
 
 .setup-options-row .yes-no {
   height: auto;
+  justify-content: flex-end;
 }
 
 .setup-options-row .yes-no legend {
   min-height: 0;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--color-ink);
 }
 
 .setup-options-row .segment {
-  margin-top: 0.4rem;
+  margin-top: 0;
+  min-height: 44px;
 }
 
 .branches-fields,
 .co-owners-fields,
+.ops-admins-fields,
 .conditional-panel {
   margin-top: 0.9rem;
   animation: rise-in 0.35s var(--ease-out);
 }
+
+.ops-admins-fields,
+.provider-block,
+.extra-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.extra-contacts-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--color-border, #d7ddd8);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--color-text, #1a2e1f);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.extra-contacts-toggle:hover {
+  border-color: var(--color-primary, #1a4d3e);
+}
+
+.extra-contacts-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  animation: rise-in 0.35s var(--ease-out);
+}
+
+.provider-label {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text, #1a2e1f);
+}
+
+.provider-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.provider-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.provider-option input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--color-primary, #1a4d3e);
+}
+
+.erp-other-input {
+  margin-top: 0.5rem;
+}
+
 
 .branches-accordion .branches-fields {
   margin-top: 0;
@@ -483,11 +574,13 @@
   border-left: 1px solid var(--color-border);
 }
 
-.domain-preview {
+.domain-preview,
+.field-hint {
   margin: 0.3rem 0 0;
-  font-size: 0.92rem;
-  color: var(--color-accent);
-  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--color-ink-muted, #66736a);
+  font-weight: 400;
+  line-height: 1.45;
 }
 
 .slug-availability {

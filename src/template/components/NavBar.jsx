@@ -5,7 +5,7 @@ import { FiMail, FiPhone } from 'react-icons/fi'
 import { FaWhatsapp } from 'react-icons/fa'
 import { useFaqContacts } from '../hooks/useFaqContacts'
 import { useTenant } from '../tenantContext'
-import { hasOwnerPrivileges, isMasterAdmin } from '../utils/authRoles'
+import { hasOwnerPrivileges, isCustomer, isMasterAdmin } from '../utils/authRoles'
 
 const links = [
   { label: 'Home', to: '/' },
@@ -164,17 +164,12 @@ const NavBar = () => {
     return !!(accessToken || authUser)
   }
 
-  // Check if user is a Customer
-  const isCustomer = () => {
-    if (!authUser) return false
-    const userType = authUser.user_type || ''
-    return userType.toLowerCase() === 'customer'
-  }
-
   // Check if user has owner / master-admin privileges
   const isVsreOwner = () => hasOwnerPrivileges(authUser)
+  const customerUser = isCustomer(authUser)
   const showCreatePersona = isMasterAdmin(authUser)
   const showPersonaPermissions = showCreatePersona
+  const accountLabel = customerUser ? 'Profile' : 'Profile & tenants'
 
   // Handle Care link click with authentication check
   const handleCareClick = (e, to) => {
@@ -296,8 +291,7 @@ const NavBar = () => {
                       Login
                     </Link>
                     <Link
-                      to="/login"
-                      state={{ authMode: "signup" }}
+                      to="/signup"
                       className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
                       onClick={() => setShowAuthDropdown(false)}
                     >
@@ -377,18 +371,20 @@ const NavBar = () => {
                         className="block px-4 py-2 hover:bg-slate-50"
                         onClick={() => setShowUserDropdown(false)}
                       >
-                        Profile &amp; tenants
+                        {accountLabel}
                       </Link>
-                      <Link
-                        to="/access"
-                        className="block px-4 py-2 hover:bg-slate-50"
-                        onClick={() => setShowUserDropdown(false)}
-                      >
-                        Roles &amp; assignments
-                      </Link>
+                      {!customerUser ? (
+                        <Link
+                          to="/access"
+                          className="block px-4 py-2 hover:bg-slate-50"
+                          onClick={() => setShowUserDropdown(false)}
+                        >
+                          Roles &amp; assignments
+                        </Link>
+                      ) : null}
                       <div className="border-t border-slate-100 my-1" />
                       <Link
-                        to="/dashboard"
+                        to={customerUser ? '/dashboard?section=booking' : '/dashboard'}
                         className="block px-4 py-2 hover:bg-slate-50"
                         onClick={() => setShowUserDropdown(false)}
                       >
@@ -527,17 +523,19 @@ const NavBar = () => {
                     className="py-2 hover:text-teal-600"
                     onClick={() => setOpen(false)}
                   >
-                    Profile &amp; tenants
+                    {accountLabel}
                   </Link>
+                  {!customerUser ? (
+                    <Link
+                      to="/access"
+                      className="py-2 hover:text-teal-600"
+                      onClick={() => setOpen(false)}
+                    >
+                      Roles &amp; assignments
+                    </Link>
+                  ) : null}
                   <Link
-                    to="/access"
-                    className="py-2 hover:text-teal-600"
-                    onClick={() => setOpen(false)}
-                  >
-                    Roles &amp; assignments
-                  </Link>
-                  <Link
-                    to="/dashboard"
+                    to={customerUser ? '/dashboard?section=booking' : '/dashboard'}
                     className="py-2 hover:text-teal-600"
                     onClick={() => setOpen(false)}
                   >

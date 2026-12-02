@@ -3,12 +3,15 @@ import { getTenantHeaders, resolveCurrentTenantSlug } from '../utils/tenantHeade
 
 function getBaseUrl() {
   const raw = import.meta.env.VITE_BASEURL_CARE ?? ''
-  return String(raw).replace(/^["']|["']$/g, '').replace(/\/?$/, '/')
+  // Always one trailing slash so `${base}${cleanPath}` never becomes `host//api`
+  return String(raw).replace(/^["']|["']$/g, '').replace(/\/+$/, '') + '/'
 }
 
 const FIELD_LABELS = {
   organization_name: 'Organization name',
   email: 'Email',
+  contact_emails: 'Contact emails',
+  contact_phones: 'Contact phones',
   contact_phone: 'Phone number',
   gst_number: 'GST number',
   branches: 'Branches',
@@ -21,10 +24,18 @@ const FIELD_LABELS = {
   locality: 'Locality',
   city: 'City',
   pincode: 'Pincode',
-
   custom_domain: 'Domain',
   co_owner_emails: 'Co-owner emails',
   ops_admin_email: 'Ops admin email',
+  ops_admin_emails: 'Ops admin emails',
+  existing_website: 'Existing website',
+  erp_name: 'Current ERP',
+  existing_payment_providers: 'Existing payment providers',
+  provided_payment_providers: 'Provided payment providers',
+  razorpay_account_id: 'Razorpay account ID',
+  razorpay_key_id: 'Razorpay key ID',
+  cashfree_app_id: 'Cashfree app ID',
+  cashfree_secret_key: 'Cashfree secret key',
   requested_plan: 'Plan',
 }
 
@@ -110,7 +121,10 @@ function isAuthEndpoint(path) {
   return (
     path.includes('api/auth/login') ||
     path.includes('api/auth/otp') ||
+    path.includes('api/auth/request-otp') ||
+    path.includes('api/auth/verify-otp') ||
     path.includes('api/auth/password-reset') ||
+    path.includes('api/auth/customers') ||
     path.includes('api/auth/token')
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { getOwnerMe, updateOwnerMe } from '../../api/owner'
+import { getMyProfile, updateMyProfile } from '../api/profileApi'
 import {
   isTenantAuthenticated,
   saveTenantAuthSession,
@@ -23,13 +23,13 @@ function OwnerProfile({ embedded = false }) {
     if (!canAccess) return undefined
     let cancelled = false
 
-    getOwnerMe()
+    getMyProfile()
       .then((me) => {
         if (cancelled) return
         setForm({
-          email: me?.email || '',
-          full_name: me?.full_name || '',
-          phone: me?.phone || '',
+          email: me.email || '',
+          full_name: me.full_name || '',
+          phone: me.phone || me.mobile_number || '',
         })
       })
       .catch((error) => {
@@ -56,7 +56,7 @@ function OwnerProfile({ embedded = false }) {
     setErrorMessage('')
     setStatusMessage('')
     try {
-      const updated = await updateOwnerMe({
+      const updated = await updateMyProfile({
         email: form.email.trim(),
         full_name: form.full_name.trim(),
         phone: form.phone.trim(),
@@ -65,15 +65,24 @@ function OwnerProfile({ embedded = false }) {
       saveTenantAuthSession({
         user: {
           ...(current?.user || {}),
-          ...(updated || {}),
-          email: updated?.email ?? form.email.trim(),
-          full_name: updated?.full_name ?? form.full_name.trim(),
-          phone: updated?.phone ?? form.phone.trim(),
+          ...(updated?.raw || {}),
+          email: updated.email || form.email.trim(),
+          full_name: updated.full_name || form.full_name.trim(),
+          first_name: updated.first_name,
+          middle_name: updated.middle_name,
+          last_name: updated.last_name,
+          phone: updated.phone || form.phone.trim(),
+          mobile_number: updated.mobile_number || form.phone.trim(),
         },
         tokens: {
           access: current?.access || localStorage.getItem('access_token'),
           refresh: current?.refresh || localStorage.getItem('refresh_token'),
         },
+      })
+      setForm({
+        email: updated.email || form.email,
+        full_name: updated.full_name || form.full_name,
+        phone: updated.phone || form.phone,
       })
       setStatusMessage('Profile updated.')
     } catch (error) {
@@ -172,7 +181,7 @@ function OwnerProfile({ embedded = false }) {
       </p>
       <h1 className="mt-2 text-2xl font-bold text-slate-900">Profile</h1>
       <p className="mt-2 text-sm text-slate-600">
-        Update your owner details for this tenant site.
+        Update your account details for this tenant site.
       </p>
       <div className="mt-6">{content}</div>
     </div>

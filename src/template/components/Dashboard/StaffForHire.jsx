@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FiEdit2, FiPlus, FiSearch, FiTrash2, FiUserCheck, FiX } from 'react-icons/fi';
 import axios from 'axios';
 
-const STAFF_FOR_HIRE_LIST_PATH = '/accounts/staff-for-hire/?is_available=true';
-const STAFF_FOR_HIRE_CREATE_PATH = '/accounts/staff-for-hire/';
-const STAFF_FOR_HIRE_BULK_HIRE_PATH = '/accounts/staff-for-hire/bulk-hire/';
+const STAFF_FOR_HIRE_LIST_PATH = '/api/staff-for-hire/?is_available=true';
+const STAFF_FOR_HIRE_CREATE_PATH = '/api/staff-for-hire/';
+const STAFF_FOR_HIRE_BULK_HIRE_PATH = '/api/staff-for-hire/bulk-hire/';
 
 const AVAILABLE_FOR_OPTIONS = ['Day Shift', 'Night Shift', 'Full Time', 'Part Time'];
 const LANGUAGE_SUGGESTIONS = ['English', 'Hindi', 'Kannada', 'Marathi', 'Tamil', 'Telugu'];
@@ -86,7 +86,7 @@ const normalizeStaffForHire = (item, index) => {
 };
 
 const staffForHireDetailPath = (listingId) =>
-  `/accounts/staff-for-hire/${encodeURIComponent(listingId)}/`;
+  `/api/staff-for-hire/${encodeURIComponent(listingId)}/`;
 
 const formatApiError = (err, fallback) => {
   const data = err?.response?.data;

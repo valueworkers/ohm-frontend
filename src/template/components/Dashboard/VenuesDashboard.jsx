@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { FaMapMarkerAlt, FaParking, FaMotorcycle, FaCarAlt, FaPlus, FaEdit, FaTrash, FaBed, FaBuilding } from 'react-icons/fa';
 import { TiTick, TiTimes } from 'react-icons/ti';
 import { IoIosPerson, IoIosPeople } from 'react-icons/io';
@@ -391,7 +391,7 @@ const VenuesDashboard = () => {
       try {
         setIsLoadingVenues(true);
         dispatch(setLoading(true));
-        const response = await axios.get(`${import.meta.env.VITE_BASEURL_CARE}/management/venues/`, config);
+        const response = await axios.get(`${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/`, config);
         
         // Extract venues from response.data.results
         const venuesData = response.data?.results || response.data || [];
@@ -613,7 +613,7 @@ const VenuesDashboard = () => {
 
       // Fetch venue details from API
       const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/venues/${venue.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/${venue.id}/`,
         config
       );
 
@@ -703,7 +703,7 @@ const VenuesDashboard = () => {
     try {
       // Make DELETE API call
       await axios.delete(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/venues/${selectedVenueForDelete.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/${selectedVenueForDelete.id}/`,
         config
       );
 
@@ -886,14 +886,14 @@ const VenuesDashboard = () => {
       if (selectedVenueForEdit?.id) {
         // Update existing venue using PATCH
         response = await axios.patch(
-          `${import.meta.env.VITE_BASEURL_CARE}/management/venues/${selectedVenueForEdit.id}/`,
+          `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/${selectedVenueForEdit.id}/`,
           formData,
           config
         );
       } else {
         // Create new venue using POST
         response = await axios.post(
-          `${import.meta.env.VITE_BASEURL_CARE}/management/venues/`,
+          `${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/`,
           formData,
           config
         );
@@ -924,7 +924,7 @@ const VenuesDashboard = () => {
         const getConfig = access
           ? { headers: { Authorization: `Bearer ${access}` }, params: { page: pagination.current_page || 1 } }
           : { params: { page: pagination.current_page || 1 } };
-        const venuesResponse = await axios.get(`${import.meta.env.VITE_BASEURL_CARE}/management/venues/`, getConfig);
+        const venuesResponse = await axios.get(`${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/`, getConfig);
         const venuesData = venuesResponse.data?.results || venuesResponse.data || [];
         
         // Update pagination info
@@ -1115,7 +1115,7 @@ const VenuesDashboard = () => {
         : { params: { page: newPage } };
       
       setIsLoadingVenues(true);
-      axios.get(`${import.meta.env.VITE_BASEURL_CARE}/management/venues/`, config)
+      axios.get(`${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/`, config)
         .then(response => {
           const venuesData = response.data?.results || response.data || [];
           

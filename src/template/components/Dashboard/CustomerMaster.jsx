@@ -6,7 +6,7 @@ import CustomerEmrDocumentsModal from './CustomerEmrDocumentsModal'
 import CustomerPatientEditModal from './CustomerPatientEditModal'
 import { hasOwnerPrivileges } from '../../utils/authRoles'
 
-/** Columns shown in Customer Master (from GET /booking/patients/). */
+/** Columns shown in Customer Master (from GET /api/billing/patients/). */
 const KNOWN_COLUMN_ORDER = [
   'full_name',
   'patient_id',
@@ -567,7 +567,7 @@ const CustomerMaster = () => {
   }, [])
 
   const buildPatientsRequestUrl = (href = null) => {
-    const resolved = href ? resolveRequestUrl(href, baseUrl) : `${baseUrl}/booking/patients/`
+    const resolved = href ? resolveRequestUrl(href, baseUrl) : `${baseUrl}/api/billing/patients/`
     if (!resolved) return null
     const size = resolveRequestPageSize(pageSize, totalCountRef.current)
     return withListOrdering(
@@ -853,7 +853,7 @@ const CustomerMaster = () => {
       setSuccessMessage('')
 
       try {
-        await axios.delete(`${baseUrl}/booking/patients/${id}/`, {
+        await axios.delete(`${baseUrl}/api/billing/patients/${id}/`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         setSelectedCustomersById((prev) => {

@@ -171,7 +171,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
         }
 
         const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-        const apiUrl = url || `${baseUrl}/payroll/salary-structures/?user_id=${employee.id}`;
+        const apiUrl = url || `${baseUrl}/api/payroll/salary-structures/?user_id=${employee.id}`;
 
         const response = await axios.get(apiUrl, {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -401,7 +401,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
     );
   };
 
-  // Combined payroll reports: refresh then GET /payroll/reports/
+  // Combined payroll reports: refresh then GET /api/payroll/reports/
   const fetchPayrollReports = async () => {
     if (!employee) return { reports: [], attendanceData: {} };
     if (payrollReportsInflightRef.current) return payrollReportsInflightRef.current;
@@ -427,12 +427,12 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
 
         // Refresh salary reports for this user before listing
         await axios.post(
-          `${baseUrl}/payroll/reports/refresh/`,
+          `${baseUrl}/api/payroll/reports/refresh/`,
           { user_id: Number(employee.id) || employee.id },
           { headers: authHeaders },
         );
 
-        const apiUrl = `${baseUrl}/payroll/reports/?user_id=${employee.id}`;
+        const apiUrl = `${baseUrl}/api/payroll/reports/?user_id=${employee.id}`;
         const response = await axios.get(apiUrl, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
@@ -566,7 +566,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
     // Set loading early: may re-fetch payroll reports before payment POST
     setIsProcessingPayment(true);
 
-    // Resolve salary_report_id from /payroll/reports/ for this month
+    // Resolve salary_report_id from /api/payroll/reports/ for this month
     if (!salaryReportId) {
       try {
         salaryReportId = await resolveSalaryReportIdForMonth(paymentModal.month);
@@ -597,7 +597,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
     
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const apiUrl = `${baseUrl}/payroll/salary-transactions/`;
+      const apiUrl = `${baseUrl}/api/payroll/salary-transactions/`;
       
       // Prepare payload
       const payload = {
@@ -1154,7 +1154,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
       let response;
       if (editingStructure) {
         // Update existing structure
-        const apiUrl = `${baseUrl}/payroll/salary-structures/${editingStructure.id}/`;
+        const apiUrl = `${baseUrl}/api/payroll/salary-structures/${editingStructure.id}/`;
         response = await axios.put(apiUrl, payload, {
           headers: { 
             Authorization: `Bearer ${accessToken}`,
@@ -1164,7 +1164,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
         setPayrollMessage({ type: 'success', text: 'Salary structure updated successfully!' });
       } else {
         // Create new structure - use query parameter format
-        const apiUrl = `${baseUrl}/payroll/salary-structures/?user_id=${employee.id}`;
+        const apiUrl = `${baseUrl}/api/payroll/salary-structures/?user_id=${employee.id}`;
         response = await axios.post(apiUrl, payload, {
           headers: { 
             Authorization: `Bearer ${accessToken}`,
@@ -1285,7 +1285,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
 
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const apiUrl = `${baseUrl}/payroll/salary-structures/${structureId}/`;
+      const apiUrl = `${baseUrl}/api/payroll/salary-structures/${structureId}/`;
       
       await axios.delete(apiUrl, {
         headers: { Authorization: `Bearer ${accessToken}` },

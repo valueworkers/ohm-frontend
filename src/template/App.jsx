@@ -139,6 +139,12 @@ function buildSeoConfig(brandName) {
       keywords: 'login',
       index: false,
     },
+    '/signup': {
+      title: `Sign up | ${brandName}`,
+      description: `Create a customer account with ${brandName}.`,
+      keywords: 'signup, register, customer',
+      index: false,
+    },
     '/reset-password': {
       title: `Reset Password | ${brandName}`,
       description: `Reset your ${brandName} account password.`,
@@ -167,7 +173,7 @@ const upsertMeta = ({ name, property, content }) => {
   tag.setAttribute('content', content)
 }
 
-const upsertLink = ({ rel, href }) => {
+const upsertLink = ({ rel, href, type }) => {
   if (!href) return
   let tag = document.head.querySelector(`link[rel="${rel}"]`)
   if (!tag) {
@@ -176,6 +182,18 @@ const upsertLink = ({ rel, href }) => {
     document.head.appendChild(tag)
   }
   tag.setAttribute('href', href)
+  if (type) tag.setAttribute('type', type)
+  else tag.removeAttribute('type')
+}
+
+const guessIconType = (href) => {
+  const clean = String(href || '').split('?')[0].toLowerCase()
+  if (clean.endsWith('.svg')) return 'image/svg+xml'
+  if (clean.endsWith('.png')) return 'image/png'
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg'
+  if (clean.endsWith('.webp')) return 'image/webp'
+  if (clean.endsWith('.ico')) return 'image/x-icon'
+  return ''
 }
 
 function SeoManager() {
@@ -210,6 +228,23 @@ function SeoManager() {
     upsertMeta({ name: 'theme-color', content: '#0f766e' })
 
     upsertLink({ rel: 'canonical', href: canonical })
+
+    const faviconHref = brandLogo || '/favicon.svg'
+    const touchIconHref = brandLogo || '/ohm-logo.png'
+    upsertLink({
+      rel: 'icon',
+      href: faviconHref,
+      type: guessIconType(faviconHref) || 'image/png',
+    })
+    upsertLink({
+      rel: 'alternate icon',
+      href: touchIconHref,
+      type: guessIconType(touchIconHref) || 'image/png',
+    })
+    upsertLink({
+      rel: 'apple-touch-icon',
+      href: touchIconHref,
+    })
 
     const schemaId = 'tenant-organization-schema'
     let existingSchema = document.getElementById(schemaId)
@@ -279,6 +314,7 @@ function App() {
               <Route path="/persona-permissions" element={<PersonaPermissions />} />
               <Route path="/pay" element={<Payment />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Login />} />
               <Route path="/account" element={<AccountHub />} />
               <Route path="/access" element={<AccessHub />} />
               <Route path="/profile" element={<Navigate to="/account" replace />} />

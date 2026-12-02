@@ -12,21 +12,37 @@ function mapBranch(branch) {
   }
 }
 
-function buildCoOwnerEmails(form) {
-  if (form.wantsCoOwners !== 'yes') return null
-
-  const emails = (form.coOwnerEmails || [])
+function buildEmailList(emails, max = 5) {
+  return (emails || [])
     .map((email) => String(email || '').trim())
-    .slice(0, 3)
+    .filter(Boolean)
+    .slice(0, max)
+}
 
-  // Keep empty slots as " " so the API receives e.g. ["test@test.com", " "]
-  const normalized = emails.map((email) => (email ? email : ' '))
-  const hasAny = normalized.some((email) => email.trim())
-  return hasAny ? normalized : null
+function slugFromOrgName(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+}
+
+function normalizeSlug(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/--+/g, '-')
+    .replace(/^-+|-+$/g, '')
 }
 
 export function buildOnboardingPayload(form) {
-  const organizationName = form.tenantName.trim()
+  const organizationName = String(form.tenantName || '').trim()
+  const wantsCustom = form.needWebsite === 'yes'
+  const typedSlug = normalizeSlug(form.slug)
+  const slug = wantsCustom
+    ? slugFromOrgName(organizationName) || typedSlug
+    : typedSlug || slugFromOrgName(organizationName)
 
   const branches = form.branches
     .filter(
@@ -40,38 +56,65 @@ export function buildOnboardingPayload(form) {
     )
     .map(mapBranch)
 
-  let slug = form.slug
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '')
+  const ownGateway = form.hasOwnPaymentGateway === 'yes'
+  const existingPay = ownGateway ? form.existingPaymentProviders || [] : []
+  const providedPay = ownGateway ? [] : form.providedPaymentProviders || []
+  const hasRazorpay = existingPay.includes('razorpay')
+  const hasCashfree =
+    existingPay.includes('cashfree') || providedPay.includes('cashfree')
 
-  // Custom-domain tenants skip free subdomain UI; derive a slug for the API
-  if (!slug && form.hasDomain === 'yes') {
-    slug = organizationName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 48)
-  }
+  const erpName = String(form.currentErp || '').trim()
+  const resolvedErpName = erpName === 'Others' ? '' : erpName
+  const planId = Number(form.requestedPlan)
 
-  const coOwnerEmails = buildCoOwnerEmails(form)
-
-  return {
+  const payload = {
     organization_name: organizationName,
     logo: form.tenantLogo instanceof File ? form.tenantLogo : null,
-    email: form.email.trim(),
-    contact_phone: form.phone.trim(),
+    contact_emails: {
+      primary: String(form.email || '').trim(),
+      secondary: String(form.secondaryEmail || '').trim(),
+      tertiary: String(form.tertiaryEmail || '').trim(),
+    },
+    contact_phones: {
+      primary: String(form.phone || '').trim(),
+      secondary: String(form.secondaryPhone || '').trim(),
+      tertiary: String(form.tertiaryPhone || '').trim(),
+    },
     gst_number: String(form.gst || '')
       .trim()
       .toUpperCase(),
     branches,
-    ops_admin_email: String(form.opsAdminEmail || '').trim(),
-    co_owner_emails: coOwnerEmails,
+    ops_admin_emails: buildEmailList(form.opsAdminEmails, 5),
+    co_owner_emails:
+      form.wantsCoOwners === 'yes' ? buildEmailList(form.coOwnerEmails, 3) : [],
     slug,
-    custom_domain: form.hasDomain === 'yes' ? form.customDomain.trim() : '',
-    wants_custom_website: form.customizeWebsite === 'yes',
-    requested_plan: form.requestedPlan ?? null,
+    custom_domain: wantsCustom ? String(form.domain || '').trim() : '',
+    wants_custom_website: wantsCustom,
+    existing_website: String(form.existingWebsite || '').trim(),
+    erp_name: resolvedErpName,
+    requested_plan: Number.isFinite(planId) ? planId : form.requestedPlan ?? null,
+    existing_payment_providers: existingPay,
+    provided_payment_providers: providedPay,
+    razorpay_account_id: hasRazorpay
+      ? String(form.razorpayAccountId || '').trim()
+      : '',
+    razorpay_key_id: hasRazorpay ? String(form.razorpayKeyId || '').trim() : '',
+    cashfree_app_id: hasCashfree ? String(form.cashfreeAppId || '').trim() : '',
   }
+
+  if (existingPay.includes('cashfree') && String(form.cashfreeSecretKey || '').trim()) {
+    payload.cashfree_secret_key = String(form.cashfreeSecretKey || '').trim()
+  }
+
+  return payload
+}
+
+function appendJson(body, key, value) {
+  if (value == null) {
+    body.append(key, '')
+    return
+  }
+  body.append(key, typeof value === 'string' ? value : JSON.stringify(value))
 }
 
 export async function buildOnboardingFormData(form) {
@@ -79,18 +122,25 @@ export async function buildOnboardingFormData(form) {
   const body = new FormData()
 
   body.append('organization_name', payload.organization_name)
-  body.append('email', payload.email)
-  body.append('contact_phone', payload.contact_phone)
+  appendJson(body, 'contact_emails', payload.contact_emails)
+  appendJson(body, 'contact_phones', payload.contact_phones)
   body.append('gst_number', payload.gst_number || '')
-  body.append('branches', JSON.stringify(payload.branches))
-  body.append('ops_admin_email', payload.ops_admin_email || '')
-  body.append(
-    'co_owner_emails',
-    payload.co_owner_emails ? JSON.stringify(payload.co_owner_emails) : ''
-  )
-  body.append('slug', payload.slug)
+  appendJson(body, 'branches', payload.branches)
+  appendJson(body, 'ops_admin_emails', payload.ops_admin_emails)
+  appendJson(body, 'co_owner_emails', payload.co_owner_emails)
+  body.append('slug', payload.slug || '')
   body.append('custom_domain', payload.custom_domain || '')
   body.append('wants_custom_website', String(Boolean(payload.wants_custom_website)))
+  body.append('existing_website', payload.existing_website || '')
+  body.append('erp_name', payload.erp_name || '')
+  appendJson(body, 'existing_payment_providers', payload.existing_payment_providers)
+  appendJson(body, 'provided_payment_providers', payload.provided_payment_providers)
+  body.append('razorpay_account_id', payload.razorpay_account_id || '')
+  body.append('razorpay_key_id', payload.razorpay_key_id || '')
+  body.append('cashfree_app_id', payload.cashfree_app_id || '')
+  if (payload.cashfree_secret_key) {
+    body.append('cashfree_secret_key', payload.cashfree_secret_key)
+  }
   body.append(
     'requested_plan',
     payload.requested_plan == null ? '' : String(payload.requested_plan)
@@ -117,10 +167,7 @@ export async function submitOnboardingRequest(form) {
 }
 
 export async function checkSlugAvailability(slug) {
-  const cleanSlug = String(slug || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '')
+  const cleanSlug = normalizeSlug(slug)
 
   if (!cleanSlug) {
     return { available: false, slug: cleanSlug, message: 'Enter a subdomain.' }

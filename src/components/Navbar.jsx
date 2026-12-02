@@ -80,8 +80,13 @@ function Navbar() {
     <header className="navbar">
       <div className="navbar-inner">
         <Link to="/" className="navbar-brand">
-          <span className="navbar-logo" aria-hidden="true" />
-          <span className="navbar-name">O-HM</span>
+          <img
+            src="/ohm-logo.png"
+            alt="O-HM"
+            className="navbar-logo-img"
+            width={120}
+            height={32}
+          />
         </Link>
 
         <nav className="navbar-links" aria-label="Primary">

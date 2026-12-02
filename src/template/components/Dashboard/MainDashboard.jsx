@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { hasOwnerPrivileges, getUserType, USER_TYPES } from '../../utils/authRoles';
+import { hasOwnerPrivileges, getUserType, isCustomer, USER_TYPES } from '../../utils/authRoles';
 
 // Lazy load all dashboard components to prevent unnecessary API calls
 const VenuesDashboard = lazy(() => import('./VenuesDashboard'));
@@ -34,15 +34,15 @@ const sidebarItems = [
   { key: 'venues', label: <><span className="font-semibold">Venues</span></>, component: VenuesDashboard },
   { key: 'services', label: <><span className="font-semibold">Services</span></>, component: ServiceDashboard },
   { key: 'resources', label: <><span className="font-semibold">Resources</span></>, component: ResourcesDashboard },
-  // EMR: in base nav for staff/manager/owner/master-admin (see filteredSidebarItems).
-  { key: 'emr', label: <><span className="font-semibold">EMR</span></>, component: EMR },
+  { key: 'emr', label: <><span className="font-semibold">Document Manager</span></>, component: EMR },
   { key: 'analytics', label: <><span className="font-semibold">Analytics</span></>, component: null, hasDropdown: true },
+  { key: 'manage-customer', label: <><span className="font-semibold">Manage Customer</span></>, component: null, hasDropdown: true },
   { key: 'manage-staff', label: <><span className="font-semibold">Manage Staff</span></>, component: null, hasDropdown: true },
+  { key: 'location-package', label: <><span className="font-semibold">Location & Package</span></>, component: LocationPackage },
 ];
 
+/** Extra items only for tenant admin / owner. */
 const ownerOnlyItems = [
-  { key: 'manage-customer', label: <><span className="font-semibold">Manage Customer</span></>, component: null, hasDropdown: true },
-  { key: 'location-package', label: <><span className="font-semibold">Location & Package</span></>, component: LocationPackage }, // Disabled for now; will use later
   { key: 'n8n-templates', label: <><span className="font-semibold">N8N Templates</span></>, component: N8nTemplates },
 ];
 
@@ -51,6 +51,12 @@ const staffOnlyItem = {
   label: <><span className="font-semibold">My Schedule</span></>,
   component: StaffSchedule,
 };
+
+/** Customer portal: booking + invoices only. */
+const customerSidebarItems = [
+  { key: 'booking', label: <><span className="font-semibold">Booking</span></>, component: BookingDashboard },
+  { key: 'invoices', label: <><span className="font-semibold">Invoices</span></>, component: Invoices },
+];
 
 const allSidebarItems = [...sidebarItems, staffOnlyItem, ...ownerOnlyItems, 
   { key: 'employee-master', component: StaffDashboard },
@@ -70,6 +76,7 @@ const MainDashboard = () => {
   const [selectedCustomerType, setSelectedCustomerType] = useState(null); // 'customer-master' | 'booking' | 'customer-payment' | 'invoices' | 'lobby' | null
   const [analyticsDropdown, setAnalyticsDropdown] = useState(false);
   const [selectedAnalyticsType, setSelectedAnalyticsType] = useState(null); // 'attendance-master' | 'payment-master' | 'unmapped-payments' | 'kpi' | 'wallet' | 'reminders' | 'notifications' | null
+  const customerUser = isCustomer(authUser);
 
   useEffect(() => {
     const checkAuthStatus = () => {
@@ -120,23 +127,30 @@ const MainDashboard = () => {
     }
   }, [manageStaffDropdown, manageCustomerDropdown, analyticsDropdown]);
 
-  // Filter sidebar items based on user type
+  // Filter sidebar items based on user type / primary_role
   const filteredSidebarItems = useMemo(() => {
     const userType = getUserType(authUser);
-    // MASTER_ADMIN and VSRE_OWNER: all tabs (base + owner-only).
-    if (hasOwnerPrivileges(userType)) {
+    if (isCustomer(authUser) || userType === USER_TYPES.CUSTOMER) {
+      return customerSidebarItems;
+    }
+    // Tenant Admin, Owner, Master Admin: full ops nav
+    if (hasOwnerPrivileges(authUser) || hasOwnerPrivileges(userType)) {
       return [...sidebarItems, ...ownerOnlyItems];
     }
     if (userType === USER_TYPES.VSRE_STAFF) {
-      const base = sidebarItems.filter((item) => item.key !== 'manage-staff');
+      const base = sidebarItems.filter(
+        (item) =>
+          item.key !== 'manage-staff' &&
+          item.key !== 'manage-customer' &&
+          item.key !== 'location-package'
+      );
       return [...base, staffOnlyItem];
     }
     if (userType === USER_TYPES.VSRE_MANAGER) {
-      // Manager can see manage-staff but only staff option
-      const base = sidebarItems;
-      return [...base, staffOnlyItem];
+      return [...sidebarItems, staffOnlyItem];
     }
-    return sidebarItems;
+    // Default on tenant site: show full admin nav (tenant login often sets primary_role)
+    return [...sidebarItems, ...ownerOnlyItems];
   }, [authUser]);
 
   // Read section from URL parameter on mount
@@ -167,25 +181,21 @@ const MainDashboard = () => {
       } else if (sectionParam === 'transaction') {
         setSelectedStaffType('staff-payouts');
       }
+    } else if (sectionParam === 'booking' || sectionParam === 'invoices') {
+      if (isCustomer(authUser)) {
+        setSelected(sectionParam);
+        setSelectedCustomerType(null);
+      } else {
+        setSelected('manage-customer');
+        setSelectedCustomerType(sectionParam);
+      }
     } else if (
       sectionParam === 'customer-master' ||
-      sectionParam === 'booking' ||
       sectionParam === 'customer-payment' ||
-      sectionParam === 'invoices' ||
       sectionParam === 'lobby'
     ) {
       setSelected('manage-customer');
-      setSelectedCustomerType(
-        sectionParam === 'customer-master'
-          ? 'customer-master'
-          : sectionParam === 'booking'
-            ? 'booking'
-            : sectionParam === 'customer-payment'
-              ? 'customer-payment'
-              : sectionParam === 'invoices'
-                ? 'invoices'
-                : 'lobby'
-      );
+      setSelectedCustomerType(sectionParam);
     } else if (
       sectionParam === 'attendance-master' ||
       sectionParam === 'payment-master' ||
@@ -204,10 +214,14 @@ const MainDashboard = () => {
       navigate(`/dashboard?section=attendance-master`, { replace: true });
     } else if (sectionParam === 'erm') {
       setSelected('emr');
-    } else if (sectionParam && allSidebarItems.some(item => item.key === sectionParam)) {
+    } else if (
+      sectionParam &&
+      (allSidebarItems.some((item) => item.key === sectionParam) ||
+        customerSidebarItems.some((item) => item.key === sectionParam))
+    ) {
       setSelected(sectionParam);
     }
-  }, [searchParams]);
+  }, [searchParams, authUser, navigate]);
 
   // Ensure selected item is valid if manager was filtered out
   useEffect(() => {
@@ -286,6 +300,8 @@ const MainDashboard = () => {
 
   // Determine which component to render
   const SelectedComponent = useMemo(() => {
+    if (selected === 'booking') return BookingDashboard;
+    if (selected === 'invoices') return Invoices;
     if (selected === 'manage-staff') {
       const staffType = selectedStaffType || 'employee-master';
       if (staffType === 'payroll') {
@@ -331,7 +347,7 @@ const MainDashboard = () => {
       {/* Main dashboard title - white card, centered, italic */}
       <div className="w-full flex justify-center">
       <h2 className="bg-white text-black text-center font-bold italic py-1 w-full">
-        Admin Dashboard
+        {customerUser ? 'Dashboard' : 'Admin Dashboard'}
       </h2>
       </div>
       <div className="min-h-screen bg-linear-to-br from-blue-50 to-pink-50 py-2 px-2 md:px-0">

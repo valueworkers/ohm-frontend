@@ -39,7 +39,7 @@ const CustomizeProfile = () => {
         const access = localStorage.getItem('access_token')
         if (!access) return
 
-        const response = await axios.get(`${import.meta.env.VITE_BASEURL_CARE}/accounts/profile/`, {
+        const response = await axios.get(`${import.meta.env.VITE_BASEURL_CARE}/api/auth/profile/`, {
           headers: { Authorization: `Bearer ${access}` },
         })
 
@@ -128,7 +128,7 @@ const CustomizeProfile = () => {
           })()
         : payload
 
-      const response = await axios.put(`${import.meta.env.VITE_BASEURL_CARE}/accounts/profile/`, requestBody, {
+      const response = await axios.put(`${import.meta.env.VITE_BASEURL_CARE}/api/auth/profile/`, requestBody, {
         headers: { Authorization: `Bearer ${access}` },
       })
       
@@ -194,7 +194,7 @@ const CustomizeProfile = () => {
       setChangePasswordStatus({ type: '', message: '' })
 
       await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/accounts/change-password/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/change-password/`,
         {
           old_password: passwordForm.oldPassword,
           new_password: passwordForm.newPassword,

@@ -92,7 +92,7 @@ const extractApiErrorMessage = (responseData, fallback) => {
 };
 
 /**
- * Step 2 after Add Employee create — upload docs via /accounts/user-documents/
+ * Step 2 after Add Employee create — upload docs via /api/user-documents/
  */
 const AddEmployeeDocumentsStep = ({
   employee,
@@ -120,7 +120,7 @@ const AddEmployeeDocumentsStep = ({
     setIsLoading(true);
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const response = await axios.get(`${baseUrl}/accounts/user-documents/`, {
+      const response = await axios.get(`${baseUrl}/api/user-documents/`, {
         params: { user: employee.id },
         headers: { Authorization: `Bearer ${accessToken}` },
       });
@@ -207,7 +207,7 @@ const AddEmployeeDocumentsStep = ({
       }
 
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      await axios.post(`${baseUrl}/accounts/user-documents/`, formData, {
+      await axios.post(`${baseUrl}/api/user-documents/`, formData, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
 

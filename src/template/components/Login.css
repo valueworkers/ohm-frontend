@@ -9,11 +9,42 @@
 
 .tenant-login-card {
   width: min(100%, 22rem);
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 1.25rem 1.15rem;
   border-radius: 12px;
   background: #fff;
   border: 1px solid #e2e8f0;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.tenant-login-card.is-signup {
+  width: min(100%, 40rem);
+}
+
+.tenant-login-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  width: 100%;
+}
+
+.tenant-login-row.is-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .tenant-login-row.is-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .tenant-login-row,
+  .tenant-login-row.is-3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .tenant-login-eyebrow {
@@ -72,6 +103,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
 }
 
 .tenant-login-field label {
@@ -80,7 +112,11 @@
   color: #0f172a;
 }
 
-.tenant-login-field input {
+.tenant-login-field input,
+.tenant-login-field textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 40px;
   padding: 0.45rem 0.7rem;
   border: 1px solid #e2e8f0;
@@ -88,10 +124,62 @@
   font: inherit;
 }
 
-.tenant-login-field input:focus {
+.tenant-login-field textarea {
+  min-height: 5rem;
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.tenant-login-field input:focus,
+.tenant-login-field textarea:focus {
   outline: 2px solid #14b8a6;
   outline-offset: 1px;
   border-color: #14b8a6;
+}
+
+.tenant-login-token {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.tenant-login-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.tenant-login-password-wrap input {
+  padding-right: 2.5rem;
+}
+
+.tenant-login-password-toggle {
+  position: absolute;
+  right: 0.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.tenant-login-password-toggle:hover,
+.tenant-login-password-toggle:focus-visible {
+  color: #0f766e;
+  background: #f0fdfa;
+  outline: none;
 }
 
 .tenant-login-submit {
@@ -133,6 +221,11 @@
 .tenant-login-status.is-error {
   background: #fef2f2;
   color: #991b1b;
+}
+
+.tenant-login-status.is-pending {
+  background: #fff7ed;
+  color: #9a3412;
 }
 
 .tenant-login-back {

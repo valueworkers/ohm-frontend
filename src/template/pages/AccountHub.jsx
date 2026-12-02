@@ -1,23 +1,39 @@
+import { useMemo } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
+import { getAuthSession } from '../../api/auth'
 import { isTenantAuthenticated } from '../api/tenantAuth'
+import { isCustomer } from '../utils/authRoles'
 import OwnerProfile from './OwnerProfile'
 import MyTenants from './MyTenants'
 
-const TABS = [
-  { id: 'profile', label: 'Profile' },
-  { id: 'tenants', label: 'My tenants' },
-]
-
 function AccountHub() {
   const canAccess = isTenantAuthenticated()
+  const session = getAuthSession()
+  const customerUser = isCustomer(session?.user)
   const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab =
-    TABS.some((tab) => tab.id === searchParams.get('tab'))
-      ? searchParams.get('tab')
-      : 'profile'
+
+  const tabs = useMemo(
+    () =>
+      customerUser
+        ? [{ id: 'profile', label: 'Profile' }]
+        : [
+            { id: 'profile', label: 'Profile' },
+            { id: 'tenants', label: 'My tenants' },
+          ],
+    [customerUser]
+  )
+
+  const requestedTab = searchParams.get('tab')
+  const activeTab = tabs.some((tab) => tab.id === requestedTab)
+    ? requestedTab
+    : 'profile'
 
   if (!canAccess) {
     return <Navigate to="/login" replace />
+  }
+
+  if (customerUser && requestedTab === 'tenants') {
+    return <Navigate to="/account" replace />
   }
 
   function selectTab(tabId) {
@@ -30,41 +46,45 @@ function AccountHub() {
         Account
       </p>
       <h1 className="mt-2 text-2xl font-bold text-slate-900">
-        Profile &amp; tenants
+        {customerUser ? 'Profile' : 'Profile & tenants'}
       </h1>
       <p className="mt-2 text-sm text-slate-600">
-        Manage your profile and organizations.
+        {customerUser
+          ? 'Manage your profile details.'
+          : 'Manage your profile and organizations.'}
       </p>
 
-      <div
-        className="mt-6 flex gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1"
-        role="tablist"
-        aria-label="Profile and tenants"
-      >
-        {TABS.map((tab) => {
-          const isActive = activeTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`min-h-10 flex-1 rounded-lg px-3 text-sm font-semibold transition-colors ${
-                isActive
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-              onClick={() => selectTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
+      {!customerUser ? (
+        <div
+          className="mt-6 flex gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1"
+          role="tablist"
+          aria-label="Profile and tenants"
+        >
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`min-h-10 flex-1 rounded-lg px-3 text-sm font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                onClick={() => selectTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
 
       <div className="mt-6" role="tabpanel">
         {activeTab === 'profile' ? <OwnerProfile embedded /> : null}
-        {activeTab === 'tenants' ? <MyTenants embedded /> : null}
+        {!customerUser && activeTab === 'tenants' ? <MyTenants embedded /> : null}
       </div>
     </div>
   )

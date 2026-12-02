@@ -1,6 +1,23 @@
 import axios from 'axios';
 import { getTenantHeaders, resolveCurrentTenantSlug } from '../../utils/tenantHeader';
 
+/** Base API host without trailing slash (fixes `https://host//api/...`). */
+export const getCareBaseUrl = () =>
+  String(import.meta.env.VITE_BASEURL_CARE || '')
+    .replace(/^["']|["']$/g, '')
+    .replace(/\/+$/, '');
+
+/** Join care base + path with exactly one slash. */
+export const careUrl = (path = '') => {
+  const base = getCareBaseUrl();
+  const clean = String(path || '').replace(/^\/+/, '');
+  return clean ? `${base}/${clean}` : base;
+};
+
+/** Collapse accidental `//` in absolute URLs (keep `https://`). */
+const normalizeRequestUrl = (url) =>
+  String(url || '').replace(/([^:]\/)\/+/g, '$1');
+
 // Create a custom event to trigger the login modal
 export const showLoginModal = () => {
   window.dispatchEvent(new CustomEvent('show-login-modal'));
@@ -32,7 +49,7 @@ const refreshAccessToken = async () => {
 
   try {
     const response = await axios.post(
-      `${import.meta.env.VITE_BASEURL_CARE}/accounts/token/refresh/`,
+      careUrl('accounts/token/refresh/'),
       {
         refresh: refreshToken
       },
@@ -103,6 +120,13 @@ const refreshAccessToken = async () => {
 // Request interceptor to add access token + tenant header
 axios.interceptors.request.use(
   (config) => {
+    if (config.url) {
+      config.url = normalizeRequestUrl(config.url);
+    }
+    if (config.baseURL) {
+      config.baseURL = normalizeRequestUrl(config.baseURL);
+    }
+
     const accessToken = localStorage.getItem('access_token');
     
     if (accessToken && !config.headers.Authorization) {

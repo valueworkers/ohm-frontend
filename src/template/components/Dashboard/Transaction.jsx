@@ -30,7 +30,7 @@ import {
 import EmployeeNameSortButton from './EmployeeNameSortButton';
 import SalaryTxnPaymentMethodFilterButton from './SalaryTxnPaymentMethodFilterButton';
 
-const SALARY_TRANSACTIONS_PATH = '/payroll/salary-transactions/';
+const SALARY_TRANSACTIONS_PATH = '/api/payroll/salary-transactions/';
 const SALARY_TXN_ORDERING_VALUES = new Set([
   ...SALARY_TXN_NAME_ORDERING_OPTIONS.map((opt) => opt.value),
   ...SALARY_TXN_AMOUNT_ORDERING_OPTIONS.map((opt) => opt.value),

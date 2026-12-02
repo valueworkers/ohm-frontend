@@ -2,11 +2,44 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import axios from 'axios';
 import { hasOwnerPrivileges } from '../../utils/authRoles';
 import {
+  EMPLOYEE_DEFAULT_ORDERING,
+  EMPLOYEE_DEFAULT_PAGE_SIZE,
   EMPLOYEE_USER_TYPE_MANAGER,
   EMPLOYEE_USER_TYPE_STAFF,
   buildEmployeesListUrl,
+  deriveEmployeeStatusFromFlags,
   ensureEmployeesListUrl,
 } from '../../utils/employeeListQuery';
+import EmployeeStatusFilterButton from './EmployeeStatusFilterButton';
+
+const matchesStatusFilter = (employee, status) => {
+  const key = String(status || '').trim().toUpperCase();
+  if (!key) return true;
+  const derived = deriveEmployeeStatusFromFlags(
+    employee?.empActive,
+    employee?.isDeleted
+  );
+  return derived === key;
+};
+
+const employeesListUrl = (searchQuery, userType, status = 'ACTIVE', href = null) =>
+  buildEmployeesListUrl(
+    href,
+    searchQuery,
+    '',
+    status,
+    userType,
+    EMPLOYEE_DEFAULT_PAGE_SIZE,
+    EMPLOYEE_DEFAULT_ORDERING
+  );
+
+/** Rewrite path to /api/auth/employees/ and apply search + status filters. */
+const resolveAttendanceEmployeesUrl = (urlOrHref, searchQuery, userType, status) => {
+  const base = urlOrHref
+    ? ensureEmployeesListUrl(urlOrHref, userType, searchQuery)
+    : null;
+  return employeesListUrl(searchQuery, userType, status, base);
+};
 
 const DEFAULT_PHOTO = 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mnx8cHJvZmlsZXxlbnwwfHwwfHx8MA%3D%3D';
 
@@ -30,6 +63,7 @@ const Attendence = () => {
   const [currentPageStaff, setCurrentPageStaff] = useState(1);
   const [searchStaff, setSearchStaff] = useState('');
   const [searchManager, setSearchManager] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ACTIVE');
   const [nextUrlStaff, setNextUrlStaff] = useState(null);
   const [previousUrlStaff, setPreviousUrlStaff] = useState(null);
   const [totalCountStaff, setTotalCountStaff] = useState(0);
@@ -53,8 +87,8 @@ const Attendence = () => {
   const [attendanceMessage, setAttendanceMessage] = useState({ type: '', text: '' }); // Success/error message
   const [currentPageEmployeeList, setCurrentPageEmployeeList] = useState(1); // Pagination for employee sidebar list
   const lastSearchQueryRef = useRef(''); // Track last search query to prevent duplicate API calls
-  const ITEMS_PER_PAGE = 10;
-  const EMPLOYEES_PER_PAGE = 10; // Items per page for employee sidebar list
+  const ITEMS_PER_PAGE = EMPLOYEE_DEFAULT_PAGE_SIZE;
+  const EMPLOYEES_PER_PAGE = EMPLOYEE_DEFAULT_PAGE_SIZE;
 
   // Helper function to calculate total pages
   const getTotalPages = (totalCount, itemsPerPage) => {
@@ -95,7 +129,7 @@ const Attendence = () => {
   // Navigate to specific page for staff
   const goToStaffPage = async (page) => {
     if (page < 1 || page > getTotalPages(totalCountStaff, ITEMS_PER_PAGE) || isLoadingStaff) return;
-    let url = buildEmployeesListUrl(null, searchStaff, '', '', EMPLOYEE_USER_TYPE_STAFF);
+    let url = employeesListUrl(searchStaff, EMPLOYEE_USER_TYPE_STAFF, statusFilter);
     url = getUrlWithPage(url, page);
     await fetchStaff(url, false, searchStaff);
     setCurrentPageStaff(page);
@@ -104,7 +138,7 @@ const Attendence = () => {
   // Navigate to specific page for managers
   const goToManagerPage = async (page) => {
     if (page < 1 || page > getTotalPages(totalCountManagers, ITEMS_PER_PAGE) || isLoadingManagers) return;
-    let url = buildEmployeesListUrl(null, searchManager, '', '', EMPLOYEE_USER_TYPE_MANAGER);
+    let url = employeesListUrl(searchManager, EMPLOYEE_USER_TYPE_MANAGER, statusFilter);
     url = getUrlWithPage(url, page);
     await fetchManagers(url, false, searchManager);
     setCurrentPageManagers(page);
@@ -115,11 +149,11 @@ const Attendence = () => {
     const totalPages = getTotalPages(totalCountEmployeeList, EMPLOYEES_PER_PAGE);
     if (page < 1 || page > totalPages || (isStaff ? isLoadingStaff : isLoadingManagers)) return;
     if (isStaff) {
-      let url = buildEmployeesListUrl(null, searchStaff, '', '', EMPLOYEE_USER_TYPE_STAFF);
+      let url = employeesListUrl(searchStaff, EMPLOYEE_USER_TYPE_STAFF, statusFilter);
       url = getUrlWithPage(url, page);
       await fetchStaff(url, true, searchStaff);
     } else {
-      let url = buildEmployeesListUrl(null, searchManager, '', '', EMPLOYEE_USER_TYPE_MANAGER);
+      let url = employeesListUrl(searchManager, EMPLOYEE_USER_TYPE_MANAGER, statusFilter);
       url = getUrlWithPage(url, page);
       await fetchManagers(url, true, searchManager);
     }
@@ -240,6 +274,7 @@ const Attendence = () => {
     const fullName = [data.first_name, data.middle_name, data.last_name]
       .filter(Boolean)
       .join(' ');
+    const profileStatus = deriveEmployeeStatusFromFlags(data.is_active, data.is_deleted);
     return {
       id: data.id ?? Date.now(),
       name: fullName || data.name || 'New Manager',
@@ -249,8 +284,9 @@ const Attendence = () => {
       email: data.email || '',
       userPersona: 'MANAGER',
       photo: data.profile_pic || data.photo || DEFAULT_PHOTO,
-      empActive: data.is_active !== undefined ? data.is_active : true,
+      empActive: data.is_active !== false,
       isDeleted: Boolean(data.is_deleted),
+      profileStatus,
     };
   };
 
@@ -259,6 +295,7 @@ const Attendence = () => {
     const fullName = [data.first_name, data.middle_name, data.last_name]
       .filter(Boolean)
       .join(' ');
+    const profileStatus = deriveEmployeeStatusFromFlags(data.is_active, data.is_deleted);
     return {
       id: data.id ?? Date.now(),
       name: fullName || data.name || 'New Staff',
@@ -268,8 +305,9 @@ const Attendence = () => {
       email: data.email || '',
       userPersona: 'STAFF',
       photo: data.profile_pic || data.photo || DEFAULT_PHOTO,
-      empActive: data.is_active !== undefined ? data.is_active : true,
+      empActive: data.is_active !== false,
       isDeleted: Boolean(data.is_deleted),
+      profileStatus,
     };
   };
 
@@ -284,10 +322,11 @@ const Attendence = () => {
     setManagersError('');
 
     try {
-      const apiUrl = ensureEmployeesListUrl(
-        url || buildEmployeesListUrl(null, searchQuery, '', '', EMPLOYEE_USER_TYPE_MANAGER),
+      const apiUrl = resolveAttendanceEmployeesUrl(
+        url,
+        searchQuery,
         EMPLOYEE_USER_TYPE_MANAGER,
-        searchQuery
+        statusFilter
       );
 
       const response = await axios.get(apiUrl, {
@@ -333,7 +372,7 @@ const Attendence = () => {
     } finally {
       setIsLoadingManagers(false);
     }
-  }, [mainTab, subTab]);
+  }, [mainTab, subTab, statusFilter]);
 
   const fetchStaff = useCallback(async (url = null, updateEmployeeListPagination = false, searchQuery = '') => {
     const accessToken = localStorage.getItem('access_token');
@@ -346,10 +385,11 @@ const Attendence = () => {
     setStaffError('');
 
     try {
-      const apiUrl = ensureEmployeesListUrl(
-        url || buildEmployeesListUrl(null, searchQuery, '', '', EMPLOYEE_USER_TYPE_STAFF),
+      const apiUrl = resolveAttendanceEmployeesUrl(
+        url,
+        searchQuery,
         EMPLOYEE_USER_TYPE_STAFF,
-        searchQuery
+        statusFilter
       );
 
       const response = await axios.get(apiUrl, {
@@ -395,7 +435,7 @@ const Attendence = () => {
     } finally {
       setIsLoadingStaff(false);
     }
-  }, [mainTab, subTab]);
+  }, [mainTab, subTab, statusFilter]);
 
   // Fetch attendance statuses with pagination support (optimized with safety limit)
   const fetchAttendanceStatuses = async () => {
@@ -408,7 +448,7 @@ const Attendence = () => {
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
       const allStatuses = [];
-      let nextUrl = `${baseUrl}/payroll/attendance-status/`;
+      let nextUrl = `${baseUrl}/api/payroll/attendance-status/`;
       const visitedUrls = new Set();
       const maxPages = 10; // Safety limit to prevent infinite loops
 
@@ -503,15 +543,16 @@ const Attendence = () => {
     }
   }, [totalPages, currentPage]);
 
-  // Use staff directly (no client-side filtering since we use API search)
-  const filteredStaff = useMemo(() => {
-    return staff;
-  }, [staff]);
+  // API may ignore is_deleted / is_active — enforce status locally.
+  const filteredStaff = useMemo(
+    () => staff.filter((emp) => matchesStatusFilter(emp, statusFilter)),
+    [staff, statusFilter]
+  );
 
-  // Use managers directly (no client-side filtering since we use API search)
-  const filteredManagers = useMemo(() => {
-    return managers;
-  }, [managers]);
+  const filteredManagers = useMemo(
+    () => managers.filter((emp) => matchesStatusFilter(emp, statusFilter)),
+    [managers, statusFilter]
+  );
 
   // Handle search button click or Enter key press
   const handleSearchStaff = () => {
@@ -799,7 +840,7 @@ const Attendence = () => {
 
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const apiUrl = `${baseUrl}/payroll/attendance/`;
+      const apiUrl = `${baseUrl}/api/payroll/attendance/`;
       const params = {
         user_id: userId,
         start_date: startDate,
@@ -912,8 +953,11 @@ const Attendence = () => {
         attendanceEmployeeList.some(emp => filteredManagers.some(m => m.id === emp.id));
       
       if (!showAttendanceView || !selectedEmployee || !isSelectedEmployeeStaff || isShowingManagers) {
-        const firstStaff = filteredStaff.find((s) => !s.isDeleted) || filteredStaff[0];
-        if (firstStaff && !firstStaff.isDeleted) {
+        const firstStaff =
+          (statusFilter === 'TERMINATED'
+            ? filteredStaff.find((s) => s.isDeleted)
+            : filteredStaff.find((s) => !s.isDeleted)) || filteredStaff[0];
+        if (firstStaff) {
           openAttendanceView(firstStaff, filteredStaff);
         }
       }
@@ -927,13 +971,16 @@ const Attendence = () => {
         attendanceEmployeeList.some(emp => filteredStaff.some(s => s.id === emp.id));
       
       if (!showAttendanceView || !selectedEmployee || !isSelectedEmployeeManager || isShowingStaff) {
-        const firstManager = filteredManagers.find((m) => !m.isDeleted) || filteredManagers[0];
-        if (firstManager && !firstManager.isDeleted) {
+        const firstManager =
+          (statusFilter === 'TERMINATED'
+            ? filteredManagers.find((m) => m.isDeleted)
+            : filteredManagers.find((m) => !m.isDeleted)) || filteredManagers[0];
+        if (firstManager) {
           openAttendanceView(firstManager, filteredManagers);
         }
       }
     }
-  }, [subTab, mainTab, filteredStaff, filteredManagers, selectedEmployee, showAttendanceView, attendanceEmployeeList]);
+  }, [subTab, mainTab, filteredStaff, filteredManagers, selectedEmployee, showAttendanceView, attendanceEmployeeList, statusFilter]);
 
   const calculateEmployeeAmount = (employeeId) => {
     // Calculate amount based on attendance (mock calculation)
@@ -974,7 +1021,7 @@ const Attendence = () => {
 
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const apiUrl = `${baseUrl}/payroll/attendance/`;
+      const apiUrl = `${baseUrl}/api/payroll/attendance/`;
       const payload = {
         user: userId,
         date: date,
@@ -1317,8 +1364,17 @@ const Attendence = () => {
         <div className="bg-gray-50 rounded-xl p-3 border-2 border-gray-200">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
             <h3 className="text-lg font-bold text-gray-900">My Staff</h3>
-            <div className="flex items-center gap-2">
-             
+            <div className="flex flex-wrap items-center gap-2">
+              <EmployeeStatusFilterButton
+                value={statusFilter}
+                onChange={(next) => {
+                  setStatusFilter(next);
+                  setCurrentPageStaff(1);
+                  setCurrentPageEmployeeList(1);
+                }}
+                disabled={isLoadingStaff}
+                label="Status"
+              />
               <div className="flex items-center gap-1">
                 <div className="relative flex items-center">
                   <input
@@ -1381,10 +1437,14 @@ const Attendence = () => {
           ) : filteredStaff.length === 0 ? (
             <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
               <p className="text-gray-600 text-lg">
-                {searchStaff.trim() ? 'No staff found matching your search.' : 'No staff found.'}
+                {searchStaff.trim() || statusFilter
+                  ? 'No staff found matching your filters.'
+                  : 'No staff found.'}
               </p>
               <p className="text-sm text-gray-500 mt-2">
-                {searchStaff.trim() ? 'Try a different search term.' : 'Staff data will appear here once records are available.'}
+                {searchStaff.trim() || statusFilter
+                  ? 'Try a different search or status filter.'
+                  : 'Staff data will appear here once records are available.'}
               </p>
             </div>
           ) : showAttendanceView && selectedEmployee ? (
@@ -1425,16 +1485,17 @@ const Attendence = () => {
                       {filteredStaff.map((emp) => {
                         const isSelected = selectedEmployee?.id === emp.id;
                         const isDeleted = Boolean(emp.isDeleted);
+                        const canSelect = !isDeleted || statusFilter === 'TERMINATED';
 
                         return (
                           <div
                             key={emp.id}
                             role="button"
-                            tabIndex={0}
-                            aria-disabled={isDeleted}
+                            tabIndex={canSelect ? 0 : -1}
+                            aria-disabled={!canSelect}
                             title={isDeleted ? 'Terminated employee' : emp.name}
                             onClick={async () => {
-                              if (isDeleted) return;
+                              if (!canSelect) return;
                               setSelectedEmployee(emp);
                               setOpenDropdownDate(null);
                               
@@ -1468,14 +1529,14 @@ const Attendence = () => {
                               logAttendanceDetails(emp, attendanceCalendarMonth);
                             }}
                             onKeyDown={(e) => {
-                              if (isDeleted) return;
+                              if (!canSelect) return;
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
                                 e.currentTarget.click();
                               }
                             }}
                             className={`p-1.5 rounded-lg transition-colors ${
-                              isDeleted
+                              isDeleted && statusFilter !== 'TERMINATED'
                                 ? 'cursor-not-allowed border-2 border-transparent bg-gray-100 opacity-50 grayscale'
                                 : isSelected
                                   ? 'cursor-pointer bg-indigo-50 border-2 border-indigo-500'
@@ -1702,7 +1763,17 @@ const Attendence = () => {
         <div className="bg-gray-50 rounded-xl p-3 border-2 border-gray-200">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
             <h3 className="text-lg font-bold text-gray-900">My Manager</h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <EmployeeStatusFilterButton
+                value={statusFilter}
+                onChange={(next) => {
+                  setStatusFilter(next);
+                  setCurrentPageManagers(1);
+                  setCurrentPageEmployeeList(1);
+                }}
+                disabled={isLoadingManagers}
+                label="Status"
+              />
               <div className="flex items-center gap-1">
                 <div className="relative flex items-center">
                   <input
@@ -1765,10 +1836,14 @@ const Attendence = () => {
           ) : filteredManagers.length === 0 ? (
             <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
               <p className="text-gray-600 text-lg">
-                {searchManager.trim() ? 'No managers found matching your search.' : 'No managers found.'}
+                {searchManager.trim() || statusFilter
+                  ? 'No managers found matching your filters.'
+                  : 'No managers found.'}
               </p>
               <p className="text-sm text-gray-500 mt-2">
-                {searchManager.trim() ? 'Try a different search term.' : 'Manager data will appear here once records are available.'}
+                {searchManager.trim() || statusFilter
+                  ? 'Try a different search or status filter.'
+                  : 'Manager data will appear here once records are available.'}
               </p>
             </div>
           ) : showAttendanceView && selectedEmployee ? (
@@ -1809,16 +1884,17 @@ const Attendence = () => {
                       {filteredManagers.map((emp) => {
                         const isSelected = selectedEmployee?.id === emp.id;
                         const isDeleted = Boolean(emp.isDeleted);
+                        const canSelect = !isDeleted || statusFilter === 'TERMINATED';
 
                         return (
                           <div
                             key={emp.id}
                             role="button"
-                            tabIndex={0}
-                            aria-disabled={isDeleted}
+                            tabIndex={canSelect ? 0 : -1}
+                            aria-disabled={!canSelect}
                             title={isDeleted ? 'Terminated employee' : emp.name}
                             onClick={async () => {
-                              if (isDeleted) return;
+                              if (!canSelect) return;
                               setSelectedEmployee(emp);
                               setOpenDropdownDate(null);
                               
@@ -1852,14 +1928,14 @@ const Attendence = () => {
                               logAttendanceDetails(emp, attendanceCalendarMonth);
                             }}
                             onKeyDown={(e) => {
-                              if (isDeleted) return;
+                              if (!canSelect) return;
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
                                 e.currentTarget.click();
                               }
                             }}
                             className={`p-1.5 rounded-lg transition-colors ${
-                              isDeleted
+                              isDeleted && statusFilter !== 'TERMINATED'
                                 ? 'cursor-not-allowed border-2 border-transparent bg-gray-100 opacity-50 grayscale'
                                 : isSelected
                                   ? 'cursor-pointer bg-indigo-50 border-2 border-indigo-500'
