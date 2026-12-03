@@ -5,10 +5,12 @@ import { FiMapPin, FiClock, FiStar, FiHeart, FiShare2, FiPhone, FiMail, FiUser, 
 import axios from 'axios'
 import AlertModal from '../components/AlertModal'
 import { createPatientDocument } from '../api/ermPatientRecordsApi'
+import { fetchServicesDropdown } from '../api/catalog'
 import { compressFileForUpload } from '../utils/compressUploadFiles'
 import { getMonthlyBlockDateStrings } from '../utils/monthlyBookingDates'
 import { hasOwnerPrivileges, isCareStaffUser } from '../utils/authRoles'
 import TwelveHourTimeSelect from '../components/Dashboard/TwelveHourTimeSelect'
+import { resolveCurrentTenantSlug } from '../../utils/tenantHeader'
 
 const periodBadgeLabel = (periodRaw) => {
   const p = String(periodRaw || 'DAILY').toUpperCase()
@@ -915,31 +917,28 @@ const InHouse = () => {
     }
   }, [isRegistrationComplete])
 
-  // In House: IN_HOUSE via public-services; OPD via management/services/service_dropdown
+  // GET /api/catalog/services/dropdown/?service_type=IN_HOUSE|OPD
   const fetchOpdServicesDropdown = useCallback(async (locationTypeForApi) => {
     if (!isRegistrationComplete) return
 
     const isInpatient = locationTypeForApi === 'In House'
     const serviceTypeParam = isInpatient ? 'IN_HOUSE' : 'OPD'
-    const apiUrl = isInpatient
-      ? `${import.meta.env.VITE_BASEURL_CARE}/booking/public-services/service_dropdown/`
-      : `${import.meta.env.VITE_BASEURL_CARE}/management/services/service_dropdown/`
 
     setIsLoadingServices(true)
     setServiceError('')
     setServicesList([])
     try {
-      const accessToken = localStorage.getItem('access_token')
-      const response = await axios.get(apiUrl, {
-        params: { service_type: serviceTypeParam },
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      const list = await fetchServicesDropdown(resolveCurrentTenantSlug(), {
+        serviceType: serviceTypeParam,
       })
-      const data = response.data
-      const list = Array.isArray(data) ? data : (data?.results ?? [])
       setServicesList(list)
     } catch (error) {
-      console.error('Error fetching services (service_dropdown):', error)
-      const msg = error.response?.data?.message ?? error.response?.data?.detail ?? error.message ?? 'Failed to fetch services'
+      console.error('Error fetching services (catalog dropdown):', error)
+      const msg =
+        error.response?.data?.message ??
+        error.response?.data?.detail ??
+        error.message ??
+        'Failed to fetch services'
       setServiceError(msg)
       setServicesList([])
     } finally {

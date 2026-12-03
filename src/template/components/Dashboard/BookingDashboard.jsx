@@ -8,6 +8,8 @@ import BookingAvailabilityCalendar from './BookingAvailabilityCalendar';
 import PatientSearchDropdown from './PatientSearchDropdown';
 import TwelveHourTimeSelect from './TwelveHourTimeSelect';
 import { hasOwnerPrivileges } from '../../utils/authRoles';
+import { resolveCurrentTenantSlug } from '../../../utils/tenantHeader';
+import { fetchServicesDropdown } from '../../api/catalog';
 import {
   BOOKING_CREATE_TYPE_OPTIONS,
   BOOKING_CREATE_TYPES,
@@ -135,24 +137,54 @@ const formatBookingLocationType = (value) => {
   return raw.replace(/_/g, ' ');
 };
 
+/** Coerce API location/address fields (string or `{ address }` / nested) to display text. */
+const toLocationDisplayText = (value) => {
+  if (value == null || value === '') return '';
+  if (typeof value === 'string' || typeof value === 'number') {
+    return String(value).trim();
+  }
+  if (typeof value !== 'object') return '';
+  if (value.address != null && value.address !== value) {
+    const nested = toLocationDisplayText(value.address);
+    if (nested) return nested;
+  }
+  const parts = [
+    value.line1,
+    value.line2,
+    value.address_line1,
+    value.address_line2,
+    value.locality,
+    value.location_locality,
+    value.city,
+    value.state,
+    value.pincode || value.postal_code,
+    value.venue_name,
+    value.name,
+  ]
+    .map((part) => (typeof part === 'string' || typeof part === 'number' ? String(part).trim() : ''))
+    .filter(Boolean);
+  return parts.join(', ');
+};
+
 /** First non-empty `location_locality` from `secondary_orders` (booking list API). */
 const getSecondaryLocationLocality = (secondaryOrders) => {
   if (!Array.isArray(secondaryOrders)) return '';
   for (const so of secondaryOrders) {
-    const loc = so?.location_locality;
-    if (loc != null && String(loc).trim()) return String(loc).trim();
+    const loc = toLocationDisplayText(so?.location_locality);
+    if (loc) return loc;
   }
   return '';
 };
 
 /** Prefer `location_locality`, else `client_address` (ternary/secondary OPD rows). */
 const resolveOrderLocationText = (row, fallback = '') => {
-  const locality = String(row?.location_locality ?? '').trim();
+  const locality = toLocationDisplayText(row?.location_locality);
   if (locality) return locality;
-  const clientAddr = String(row?.client_address ?? '').trim();
+  const clientAddr = toLocationDisplayText(row?.client_address);
   if (clientAddr) return clientAddr;
-  const fb = String(fallback ?? '').trim();
-  return fb;
+  const venue = toLocationDisplayText(row?.venue_name);
+  if (venue) return venue;
+  return toLocationDisplayText(fallback);
 };
 
 const BookingDashboard = () => {
@@ -237,7 +269,7 @@ const BookingDashboard = () => {
         apiUrl = withOrdering(withPageSize(url, pageSizeRef.current), endDatetimeOrderingRef.current);
       } else {
         // Build URL with query parameters
-        const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/`;
+        const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/`;
         const params = [];
         
         // Add search query if provided
@@ -264,7 +296,7 @@ const BookingDashboard = () => {
         // Add booking type filter if provided
         if (bookingType) {
           // Map UI values to API values
-          // API endpoints: /booking/bookings/?booking_type=OPD, /booking/bookings/?booking_type=IN_HOUSE, /booking/bookings/?booking_type=CLIENT_SIDE
+          // API endpoints: /api/billing/bookings/?booking_type=OPD, /api/billing/bookings/?booking_type=IN_HOUSE, /api/billing/bookings/?booking_type=CLIENT_SIDE
           const apiBookingType = bookingType === 'Client' ? 'CLIENT_SIDE' : bookingType;
           params.push(`booking_type=${apiBookingType}`);
         }
@@ -337,7 +369,9 @@ const BookingDashboard = () => {
               // Secondary rows often omit `service`; fall back to parent booking.service for package lookup
               service: so.service ?? booking.service ?? null,
               package_name: so.package_name,
-              location_locality: so.location_locality,
+              location_locality: toLocationDisplayText(so.location_locality),
+              client_address: toLocationDisplayText(so.client_address),
+              venue_name: toLocationDisplayText(so.venue_name),
               start_datetime: so.start_datetime,
               end_datetime: so.end_datetime,
               subtotal: so.subtotal,
@@ -360,7 +394,11 @@ const BookingDashboard = () => {
         const lastName = nameParts.slice(1).join(' ') || '';
         const bookingType = String(booking.booking_type || '').toUpperCase();
         const isClientSideBooking = bookingType === 'CLIENT_SIDE';
-        const clientAddress = booking.client_address || '';
+        const clientAddress = toLocationDisplayText(booking.client_address);
+        const primaryLocation =
+          toLocationDisplayText(booking.location_locality) ||
+          toLocationDisplayText(booking.location);
+        const venueName = toLocationDisplayText(booking.venue_name);
         const children = getChildrenFromBooking(booking);
         const mainAmount = booking.total_bill ?? booking.subtotal ?? '0';
 
@@ -371,9 +409,12 @@ const BookingDashboard = () => {
           service_name: child.service_name || '',
           service_id: child.service || booking.service || null,
           package_name: child.package_name || '',
-          location_locality: resolveOrderLocationText(child, isClientSideBooking ? clientAddress : booking.location_locality || ''),
-          client_address: child.client_address || '',
-          venue_name: child.venue_name || '',
+          location_locality: resolveOrderLocationText(
+            child,
+            isClientSideBooking ? clientAddress : primaryLocation || venueName
+          ),
+          client_address: toLocationDisplayText(child.client_address),
+          venue_name: toLocationDisplayText(child.venue_name),
           start_datetime: child.start_datetime || null,
           end_datetime: child.end_datetime || null,
           status: child.status || '',
@@ -412,8 +453,8 @@ const BookingDashboard = () => {
           serviceName: booking.service_name || '',
           packageName: booking.package_name || '',
           locationLocality: isClientSideBooking
-            ? (clientAddress || booking.location_locality || booking.venue_name || '')
-            : (booking.location_locality || booking.venue_name || ''),
+            ? (clientAddress || primaryLocation || venueName)
+            : (primaryLocation || venueName),
           secondaryLocationLocality: getSecondaryLocationLocality(booking.secondary_orders),
           clientAddress,
           nameRegisteredBy: booking.user_email || '',
@@ -423,7 +464,7 @@ const BookingDashboard = () => {
           selectedDates: booking.start_datetime ? [booking.start_datetime] : null,
           startDatetime: booking.start_datetime || null,
           endDatetime: booking.end_datetime || null,
-          venueName: booking.venue_name || '',
+          venueName,
           venueCost: '0',
           servicesCost: mainAmount,
           subtotal: mainAmount,
@@ -618,9 +659,11 @@ const getBookingCustomerExportCell = (customer, columnId) => {
       return customer.serviceName || '-';
     case 'location': {
       const customerLocation =
-        customer.locationLocality ||
-        customer.venueName ||
-        (mergedSecondaryOrders.length > 0 ? mergedSecondaryOrders[0].location_locality || '' : '');
+        toLocationDisplayText(customer.locationLocality) ||
+        toLocationDisplayText(customer.venueName) ||
+        (mergedSecondaryOrders.length > 0
+          ? toLocationDisplayText(mergedSecondaryOrders[0].location_locality)
+          : '');
       return customerLocation || '-';
     }
     case 'locationType':
@@ -671,11 +714,11 @@ const getBookingOrderExportCell = (order, columnId) => {
     case 'endDate':
       return formatBookingExportDate(order.endDate);
     case 'location':
-      return order.location || '-';
+      return toLocationDisplayText(order.location) || '-';
     case 'locationType':
       return formatBookingLocationType(order.bookingType);
     case 'locationLocality':
-      return order.locationLocality || '-';
+      return toLocationDisplayText(order.locationLocality) || '-';
     case 'emergencyContact':
       return order.emergencyContact || '-';
     default:
@@ -738,11 +781,11 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
   const [viewMode, setViewMode] = useState('customer'); // 'customer' or 'order'
   const [activeOrdersTab, setActiveOrdersTab] = useState('present'); // 'past', 'present', 'upcoming'
   const [bookingServices, setBookingServices] = useState({}); // patientId -> array of services
-  const [detailSecondaryOrdersByBookingId, setDetailSecondaryOrdersByBookingId] = useState({}); // GET /booking/secondary-bookings/?primary_order=
+  const [detailSecondaryOrdersByBookingId, setDetailSecondaryOrdersByBookingId] = useState({}); // GET /api/billing/secondary-bookings/?primary_order=
   const [loadingServices, setLoadingServices] = useState({}); // patientId -> loading state
   const [servicePagination, setServicePagination] = useState({}); // patientId -> { count, next, previous, current_page, total_pages }
   const [serviceForms, setServiceForms] = useState({}); // customerId -> { serviceType: '', serviceDate: '', startDate: '', endDate: '', serviceTime: '' }
-  const [availableServices, setAvailableServices] = useState([]); // Services from /management/services/ API (toolbar filter)
+  const [availableServices, setAvailableServices] = useState([]); // Services from /api/catalog/services/dropdown/ (toolbar filter)
   const [isLoadingAvailableServices, setIsLoadingAvailableServices] = useState(false);
   const [addServiceDropdownByBookingId, setAddServiceDropdownByBookingId] = useState({}); // bookingId -> services for + add form
   const [loadingAddServiceDropdown, setLoadingAddServiceDropdown] = useState({}); // bookingId -> loading
@@ -1095,8 +1138,8 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
           // Package/location info for tertiary rows
           package_name: service.package_name || service.service_package_name || '',
           location_locality: resolveOrderLocationText(service, customer.locationLocality || ''),
-          client_address: service.client_address || '',
-          venue_name: service.venue_name || '',
+          client_address: toLocationDisplayText(service.client_address),
+          venue_name: toLocationDisplayText(service.venue_name),
           service_package_name: service.service_package_name,
           booking_type: service.booking_type,
           booking_entity: service.booking_entity,
@@ -1271,7 +1314,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     const accessToken = localStorage.getItem('access_token');
     if (!accessToken) return;
 
-    const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/`;
+    const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/`;
     const params = [];
 
     if (appliedSearchQuery && appliedSearchQuery.trim()) {
@@ -1365,7 +1408,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     if (fetchCustomers) {
       const orderFilter = viewMode === 'order' ? activeOrdersTab : null;
       // Map UI booking type to API booking type
-      // API endpoints: /booking/bookings/?booking_type=OPD, /booking/bookings/?booking_type=IN_HOUSE, /booking/bookings/?booking_type=CLIENT_SIDE
+      // API endpoints: /api/billing/bookings/?booking_type=OPD, /api/billing/bookings/?booking_type=IN_HOUSE, /api/billing/bookings/?booking_type=CLIENT_SIDE
       const apiBookingType = toApiBookingType(selectedLocation);
       const statusFilter = selectedStatus;
       fetchCustomers(null, appliedSearchQuery, orderFilter, selectedServiceId, apiBookingType, statusFilter, startDateFilter, endDateFilter);
@@ -1375,27 +1418,9 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
   // Fetch all services for toolbar filter (no service_type)
   useEffect(() => {
     const fetchAvailableServices = async () => {
-      const accessToken = localStorage.getItem('access_token');
-      if (!accessToken) {
-        console.error('Authorization token missing');
-        setAvailableServices([]);
-        setIsLoadingAvailableServices(false);
-        return;
-      }
-
       setIsLoadingAvailableServices(true);
       try {
-        const response = await axios.get(
-          `${import.meta.env.VITE_BASEURL_CARE}/management/services/service_dropdown/`,
-          {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-            }
-          }
-        );
-
-        // Handle response - API returns direct array of services with venue list
-        const servicesData = Array.isArray(response.data) ? response.data : [];
+        const servicesData = await fetchServicesDropdown(resolveCurrentTenantSlug());
         setAvailableServices(servicesData);
       } catch (error) {
         console.error('Error fetching available services:', error);
@@ -1418,14 +1443,9 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     return null;
   };
 
-  // Add-service dropdown: always GET /management/services/service_dropdown/?service_type=OPD
+  // Add-service dropdown: GET /api/catalog/services/dropdown/?service_type=OPD
   const fetchAddServiceDropdown = async (bookingId) => {
     if (!bookingId) return;
-    const accessToken = localStorage.getItem('access_token');
-    if (!accessToken) {
-      setAddServiceDropdownByBookingId((prev) => ({ ...prev, [bookingId]: [] }));
-      return;
-    }
 
     const serviceType = 'OPD';
     const cached = serviceDropdownByTypeCacheRef.current[serviceType];
@@ -1436,14 +1456,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
 
     setLoadingAddServiceDropdown((prev) => ({ ...prev, [bookingId]: true }));
     try {
-      const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/management/services/service_dropdown/`,
-        {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          params: { service_type: serviceType },
-        }
-      );
-      const raw = Array.isArray(response.data) ? response.data : [];
+      const raw = await fetchServicesDropdown(resolveCurrentTenantSlug(), { serviceType });
       const servicesData = raw.map((s) => ({
         ...s,
         service_type: s.service_type || serviceType,
@@ -1496,7 +1509,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     }
   }, [availableServices]);
 
-  // Load line items via GET /booking/secondary-bookings/?primary_order={id} (list API no longer embeds secondary_orders).
+  // Load line items via GET /api/billing/secondary-bookings/?primary_order={id} (list API no longer embeds secondary_orders).
   const fetchBookingServices = async (bookingId, forceRefresh = false, url = null) => {
     const customer = customers.find((c) => String(c.id || c.bookingId) === String(bookingId));
     const listSecondaries = customer?.secondary_orders || [];
@@ -1518,7 +1531,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       const root = String(import.meta.env.VITE_BASEURL_CARE || '').replace(/\/$/, '');
       const requestUrl =
         url ||
-        `${root}/booking/secondary-bookings/?primary_order=${encodeURIComponent(bookingId)}`;
+        `${root}/api/billing/secondary-bookings/?primary_order=${encodeURIComponent(bookingId)}`;
       const { data } = await axios.get(requestUrl, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
@@ -1551,8 +1564,8 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
         service_id: service.service || service.service_id,
         package_name: service.package_name || service.service_package_name || '',
         location_locality: resolveOrderLocationText(service, customer?.locationLocality || ''),
-        client_address: service.client_address || '',
-        venue_name: service.venue_name || '',
+        client_address: toLocationDisplayText(service.client_address),
+        venue_name: toLocationDisplayText(service.venue_name),
         service_package_name: service.service_package_name,
         booking_type: service.booking_type,
         booking_entity: service.booking_entity,
@@ -1934,7 +1947,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
 
     try {
       const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/packages/by_belongs_to/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/packages/by_belongs_to/`,
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -2099,7 +2112,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       }
 
       await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/${bookingId}/add_service/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/${bookingId}/add_service/`,
         payload,
         {
           headers: {
@@ -2196,7 +2209,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       const bookingId = selectedBookingForCancel.bookingId || selectedBookingForCancel.id;
       
       const response = await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/${bookingId}/cancel_venue/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/${bookingId}/cancel_venue/`,
         {
           reason: reasonToSend
         },
@@ -2336,7 +2349,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     // Status-only update (e.g. for future API)
   };
 
-  // Toggle booking auto_continue via PATCH /booking/bookings/{id}/
+  // Toggle booking auto_continue via PATCH /api/billing/bookings/{id}/
   const handleToggleAutoRenew = useCallback(async (bookingId, currentlyOn) => {
     const id = bookingId;
     if (id == null || id === '') {
@@ -2353,7 +2366,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     setTogglingAutoRenewId(String(id));
     try {
       const { data } = await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/${id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/${id}/`,
         { auto_continue: nextValue },
         {
           headers: {
@@ -2391,7 +2404,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     }
   }, [setCustomers, showAlert]);
 
-  // Change primary booking status via API: PATCH /booking/bookings/{id}/change_status/ body: { status }
+  // Change primary booking status via API: PATCH /api/billing/bookings/{id}/change_status/ body: { status }
   const handleChangeOrderStatus = useCallback(async (bookingId, newStatus) => {
     const accessToken = localStorage.getItem('access_token');
     if (!accessToken) {
@@ -2402,7 +2415,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     setIsChangingStatus(prev => ({ ...prev, [statusKey]: true }));
     try {
       await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/${bookingId}/change_status/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/${bookingId}/change_status/`,
         { status: newStatus },
         {
           headers: {
@@ -2441,7 +2454,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     setIsChangingStatus(prev => ({ ...prev, [serviceBookingId]: true }));
     try {
       await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/${bookingId}/change_status/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/${bookingId}/change_status/`,
         {
           ternary_order_id: serviceBookingId,
           status: newStatus,
@@ -2484,7 +2497,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     setIsChangingStatus(prev => ({ ...prev, [statusKey]: true }));
     try {
       await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/${bookingId}/change_status/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/bookings/${bookingId}/change_status/`,
         {
           secondary_order_id: secondaryOrderId,
           status: newStatus,
@@ -2533,7 +2546,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       setIsLoadingEditServicePackages(true);
       try {
         const response = await axios.get(
-          `${import.meta.env.VITE_BASEURL_CARE}/booking/packages/by_belongs_to/`,
+          `${import.meta.env.VITE_BASEURL_CARE}/api/billing/packages/by_belongs_to/`,
           {
             headers: { Authorization: `Bearer ${accessToken}` },
             params: { entity: 'service', id: editingService.serviceId },
@@ -2630,7 +2643,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       if (bookingId) await fetchBookingServices(bookingId, true);
     };
 
-    // Primary booking: PATCH /booking/bookings/{id}/
+    // Primary booking: PATCH /api/billing/bookings/{id}/
     if (isPrimary) {
       const primaryId = bookingId || childBookingId;
       if (!primaryId) {
@@ -2639,7 +2652,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       }
       setIsUpdatingService(true);
       try {
-        await axios.patch(`${root}/booking/bookings/${encodeURIComponent(primaryId)}/`, buildEditablePayload(), {
+        await axios.patch(`${root}/api/billing/bookings/${encodeURIComponent(primaryId)}/`, buildEditablePayload(), {
           headers: {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
@@ -2657,7 +2670,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       return;
     }
 
-    // Secondary rows: PATCH /booking/secondary-bookings/{id}/
+    // Secondary rows: PATCH /api/billing/secondary-bookings/{id}/
     if (isSecondary) {
       if (!childBookingId) {
         showAlert('Secondary order ID missing. Cannot update.', 'error');
@@ -2666,7 +2679,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       setIsUpdatingService(true);
       try {
         await axios.patch(
-          `${root}/booking/secondary-bookings/${encodeURIComponent(childBookingId)}/`,
+          `${root}/api/billing/secondary-bookings/${encodeURIComponent(childBookingId)}/`,
           buildEditablePayload(),
           {
             headers: {
@@ -2718,7 +2731,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
     setIsUpdatingService(true);
     try {
       await axios.post(
-        `${root}/booking/bookings/${bookingId}/reschedule_service/`,
+        `${root}/api/billing/bookings/${bookingId}/reschedule_service/`,
         payload,
         {
           headers: {
@@ -3311,14 +3324,16 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
       
       // Derive location from booking or first secondary order
       const primaryLocation =
-        (String(customer.bookingType || '').toUpperCase() === 'CLIENT_SIDE'
-          ? (customer.clientAddress || customer.locationLocality || '')
-          : customer.locationLocality) ||
+        toLocationDisplayText(
+          String(customer.bookingType || '').toUpperCase() === 'CLIENT_SIDE'
+            ? customer.clientAddress || customer.locationLocality
+            : customer.locationLocality
+        ) ||
         (Array.isArray(customer.secondary_orders) && customer.secondary_orders.length > 0
-          ? customer.secondary_orders[0].location_locality || ''
+          ? toLocationDisplayText(customer.secondary_orders[0].location_locality)
           : '');
       const secondaryLocality =
-        customer.secondaryLocationLocality ||
+        toLocationDisplayText(customer.secondaryLocationLocality) ||
         getSecondaryLocationLocality(customer.secondary_orders);
 
       // Secondary & tertiary counts for summary table
@@ -3995,11 +4010,11 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
                             }
                             case 'location': {
                               const customerLocation =
-                                customer.locationLocality ||
-                                customer.venueName ||
-                                customer.clientAddress ||
+                                toLocationDisplayText(customer.locationLocality) ||
+                                toLocationDisplayText(customer.venueName) ||
+                                toLocationDisplayText(customer.clientAddress) ||
                                 (Array.isArray(mergedSecondaryOrders) && mergedSecondaryOrders.length > 0
-                                  ? mergedSecondaryOrders[0].location_locality || ''
+                                  ? toLocationDisplayText(mergedSecondaryOrders[0].location_locality)
                                   : '');
                               const locationText = customerLocation || '-';
                               cellValue =
@@ -4221,7 +4236,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
                                         </tr>
                                       </thead>
                                       <tbody className="bg-white divide-y divide-gray-200">
-                                        {/* Secondary rows from GET /booking/secondary-bookings/?primary_order= */}
+                                        {/* Secondary rows from GET /api/billing/secondary-bookings/?primary_order= */}
                                         {mergedSecondaryOrders.length > 0 && mergedSecondaryOrders.map((so) => (
                                           <tr key={`secondary-${so.id}`} className="hover:bg-gray-50">
                                             {visibleOrderDetailColumns.map((col) => {
@@ -5344,10 +5359,11 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
                                 );
                               }
                               if (col.id === 'location') {
+                                const locationText = toLocationDisplayText(order.location) || '-';
                                 return (
-                                  <td key={col.id} className="px-2 py-2 text-gray-600 align-middle min-w-[8rem] max-w-[14rem]" title={order.location || '-'}>
+                                  <td key={col.id} className="px-2 py-2 text-gray-600 align-middle min-w-[8rem] max-w-[14rem]" title={locationText}>
                                     <span className="block max-w-[14rem] whitespace-normal break-words leading-snug">
-                                      {order.location || '-'}
+                                      {locationText}
                                     </span>
                                   </td>
                                 );
@@ -5360,7 +5376,7 @@ const ViewCustomers = ({ customers, setCustomers, isLoading, error, nextUrl, pre
                                 );
                               }
                               if (col.id === 'locationLocality') {
-                                const localityText = order.locationLocality || '-';
+                                const localityText = toLocationDisplayText(order.locationLocality) || '-';
                                 return (
                                   <td
                                     key={col.id}

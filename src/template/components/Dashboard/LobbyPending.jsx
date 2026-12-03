@@ -37,6 +37,32 @@ const formatDateOnly = (value) => {
   })
 }
 
+const toLocationDisplayText = (value) => {
+  if (value == null || value === '') return ''
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
+  if (typeof value !== 'object') return ''
+  if (value.address != null && value.address !== value) {
+    const nested = toLocationDisplayText(value.address)
+    if (nested) return nested
+  }
+  return [
+    value.line1,
+    value.line2,
+    value.address_line1,
+    value.address_line2,
+    value.locality,
+    value.location_locality,
+    value.city,
+    value.state,
+    value.pincode || value.postal_code,
+    value.venue_name,
+    value.name,
+  ]
+    .map((part) => (typeof part === 'string' || typeof part === 'number' ? String(part).trim() : ''))
+    .filter(Boolean)
+    .join(', ')
+}
+
 const ACTION_BUTTON_IDLE_CLASSES = {
   APPROVE: 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200',
   REJECT: 'bg-rose-100 text-rose-800 hover:bg-rose-200',
@@ -83,7 +109,7 @@ const resolveLobbyRequestUrl = (href) => {
 
 const buildLobbyUrlWithStatus = (baseUrl, status) => {
   const normalizedBase = String(baseUrl || '').replace(/\/$/, '')
-  const url = new URL(`${normalizedBase}/booking/lobby/`)
+  const url = new URL(`${normalizedBase}/api/billing/lobby/`)
   if (status && status !== 'ALL') {
     url.searchParams.set('status', status)
   }
@@ -289,7 +315,7 @@ const LobbyPending = () => {
     try {
       const token = localStorage.getItem('access_token')
       const { data } = await axios.get(
-        `${baseUrl}/booking/secondary-bookings/?primary_order=${encodeURIComponent(primaryOrderId)}`,
+        `${baseUrl}/api/billing/secondary-bookings/?primary_order=${encodeURIComponent(primaryOrderId)}`,
         {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         }
@@ -322,7 +348,7 @@ const LobbyPending = () => {
 
   const submitBulkAction = async ({ orderId, action, ids, reason = '' }) => {
     const baseUrl = String(import.meta.env.VITE_BASEURL_CARE || '').replace(/\/$/, '')
-    const actionUrl = `${baseUrl}/booking/lobby/${orderId}/bulk-action/`
+    const actionUrl = `${baseUrl}/api/billing/lobby/${orderId}/bulk-action/`
     setActionLoadingByOrder((prev) => ({ ...prev, [orderId]: action }))
     setError('')
 
@@ -337,7 +363,7 @@ const LobbyPending = () => {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       })
 
-      const reloadUrl = currentPageUrl || `${baseUrl}/booking/lobby/`
+      const reloadUrl = currentPageUrl || `${baseUrl}/api/billing/lobby/`
       await fetchLobbyPage(reloadUrl)
     } catch (apiError) {
       const message =
@@ -785,9 +811,9 @@ const LobbyPending = () => {
                                         if (colId === 'location') {
                                           return (
                                             <td key={colId} className="px-2 py-1">
-                                              {secondary.location_locality ||
-                                                order.client_address ||
-                                                order.venue_name ||
+                                              {toLocationDisplayText(secondary.location_locality) ||
+                                                toLocationDisplayText(order.client_address) ||
+                                                toLocationDisplayText(order.venue_name) ||
                                                 '-'}
                                             </td>
                                           )
@@ -830,11 +856,11 @@ const LobbyPending = () => {
                                             if (colId === 'location') {
                                               return (
                                                 <td key={colId} className="px-2 py-1">
-                                                  {tertiary.location_locality ||
-                                                    tertiary.client_address ||
-                                                    secondary.location_locality ||
-                                                    order.client_address ||
-                                                    order.venue_name ||
+                                                  {toLocationDisplayText(tertiary.location_locality) ||
+                                                    toLocationDisplayText(tertiary.client_address) ||
+                                                    toLocationDisplayText(secondary.location_locality) ||
+                                                    toLocationDisplayText(order.client_address) ||
+                                                    toLocationDisplayText(order.venue_name) ||
                                                     '-'}
                                                 </td>
                                               )

@@ -5,9 +5,11 @@ import { FiMapPin, FiClock, FiStar, FiHeart, FiShare2, FiPhone, FiMail, FiUser, 
 import axios from 'axios'
 import AlertModal from '../components/AlertModal'
 import { createPatientDocument } from '../api/ermPatientRecordsApi'
+import { fetchServicesDropdown } from '../api/catalog'
 import { compressFileForUpload } from '../utils/compressUploadFiles'
 import { getMonthlyBlockDateStrings } from '../utils/monthlyBookingDates'
 import { hasOwnerPrivileges, isCareStaffUser } from '../utils/authRoles'
+import { resolveCurrentTenantSlug } from '../../utils/tenantHeader'
 
 const toNum = (v) => {
   const n = Number(v ?? 0)
@@ -589,14 +591,9 @@ const SeniorCare = () => {
       setIsLoadingServiceDropdown(true)
       setServiceDropdownError('')
       try {
-        const accessToken = localStorage.getItem('access_token')
-        const response = await axios.get(
-          `${import.meta.env.VITE_BASEURL_CARE}/booking/public-services/service_dropdown/?service_type=${encodeURIComponent(serviceType)}`,
-          {
-            headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
-          }
-        )
-        const list = Array.isArray(response.data) ? response.data : []
+        const list = await fetchServicesDropdown(resolveCurrentTenantSlug(), {
+          serviceType,
+        })
         setServiceDropdownOptions(list)
       } catch (error) {
         setServiceDropdownOptions([])
@@ -1966,12 +1963,26 @@ const SeniorCare = () => {
 
   const handleLocationTypeSelect = (locationType) => {
     setSelectedLocationType(locationType)
-    setShowMoreFacilities(false) // Reset dropdown when changing location type
+    setShowMoreFacilities(false)
+    setServiceDropdownOptions([])
+    setServiceDropdownError('')
+    setSelectedServiceOption(null)
     if (locationType === 'Client Location') {
       setSelectedLocation('')
       setClientAddressMode('DEFAULT')
       setClientName((activeRegistration?.fullName || '').trim())
       setClientAddress('')
+      // GET /api/catalog/services/dropdown/?service_type=CLIENT_SIDE
+      setIsLoadingServiceDropdown(true)
+      fetchServicesDropdown(resolveCurrentTenantSlug(), {
+        serviceType: 'CLIENT_SIDE',
+      })
+        .then((list) => setServiceDropdownOptions(list))
+        .catch(() => {
+          setServiceDropdownOptions([])
+          setServiceDropdownError('Failed to load services. Please try again.')
+        })
+        .finally(() => setIsLoadingServiceDropdown(false))
     }
   }
 
