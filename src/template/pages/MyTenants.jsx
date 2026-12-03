@@ -60,8 +60,10 @@ function MyTenants({ embedded = false }) {
     setEditingId(tenant.id)
     setEditForm({
       name: tenant.name || '',
-      contact_email: tenant.contact_email || '',
-      contact_phone: tenant.contact_phone || '',
+      contact_email:
+        tenant.contact_email || tenant.contact_emails?.primary || '',
+      contact_phone:
+        tenant.contact_phone || tenant.contact_phones?.primary || '',
       timezone: tenant.timezone || 'Asia/Kolkata',
       default_currency: tenant.default_currency || 'INR',
     })
@@ -165,15 +167,59 @@ function MyTenants({ embedded = false }) {
                   <dt className="text-xs font-bold uppercase tracking-wide text-slate-400">
                     Email
                   </dt>
-                  <dd className="text-slate-800">{tenant.contact_email || '—'}</dd>
+                  <dd className="text-slate-800">
+                    {tenant.contact_email ||
+                      tenant.contact_emails?.primary ||
+                      '—'}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs font-bold uppercase tracking-wide text-slate-400">
                     Phone
                   </dt>
-                  <dd className="text-slate-800">{tenant.contact_phone || '—'}</dd>
+                  <dd className="text-slate-800">
+                    {tenant.contact_phone ||
+                      tenant.contact_phones?.primary ||
+                      '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                    Plan
+                  </dt>
+                  <dd className="text-slate-800 capitalize">
+                    {tenant.plan_name ||
+                      tenant.subscriptions?.[0]?.plan_name ||
+                      '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                    Modules
+                  </dt>
+                  <dd className="text-slate-800">
+                    {Array.isArray(tenant.modules) && tenant.modules.length
+                      ? tenant.modules.join(', ')
+                      : '—'}
+                  </dd>
                 </div>
               </dl>
+
+              {Array.isArray(tenant.owners) && tenant.owners.length > 0 ? (
+                <div className="mt-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                    Owners
+                  </p>
+                  <ul className="mt-1 space-y-1 text-sm text-slate-700">
+                    {tenant.owners.map((owner) => (
+                      <li key={owner.id || owner.email}>
+                        {owner.full_name || owner.email}
+                        {owner.full_name && owner.email ? ` · ${owner.email}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
 
               <div className="mt-4 flex flex-wrap gap-2">
                 {isActive ? (

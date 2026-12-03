@@ -125,14 +125,25 @@ export function saveTenantAuthSession(payload) {
       }
     : null
 
+  const tenantSchema =
+    String(
+      payload?.tenant_schema ||
+        payload?.schema_name ||
+        resolveCurrentTenantSlug() ||
+        ''
+    ).trim() || null
+
   writeAuthSession({
     message: payload?.message || '',
-    schema_name: payload?.schema_name || null,
+    current_schema: String(payload?.current_schema || '').trim() || null,
+    tenant_schema: tenantSchema,
+    schema_name: tenantSchema,
     user,
     access,
     refresh,
     tenant: {
-      slug: resolveCurrentTenantSlug(),
+      slug: tenantSchema || resolveCurrentTenantSlug(),
+      schema_name: tenantSchema,
     },
   })
 

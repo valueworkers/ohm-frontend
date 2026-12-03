@@ -102,8 +102,20 @@ export function normalizeTenantProfile(raw, fallbacks = {}) {
       raw.name ||
       (slug ? String(slug) : 'Care provider'),
     logo: source.logo || source.logo_url || raw.logo || null,
-    email: source.contact_email || source.email || raw.contact_email || null,
-    phone: source.contact_phone || source.phone || raw.contact_phone || null,
+    email:
+      source.contact_email ||
+      source.contact_emails?.primary ||
+      source.email ||
+      raw.contact_email ||
+      raw.contact_emails?.primary ||
+      null,
+    phone:
+      source.contact_phone ||
+      source.contact_phones?.primary ||
+      source.phone ||
+      raw.contact_phone ||
+      raw.contact_phones?.primary ||
+      null,
     website:
       source.website ||
       source.custom_domain ||
@@ -139,7 +151,9 @@ export function extractTenantFromAuthPayload(payload) {
   const profile = normalizeTenantProfile(fromNested || payload, {
     slug:
       payload?.slug ||
+      payload?.tenant_schema ||
       payload?.tenant_slug ||
+      payload?.schema_name ||
       payload?.user?.tenant_slug ||
       payload?.user?.slug ||
       null,
@@ -151,8 +165,10 @@ export function extractTenantFromAuthPayload(payload) {
       null,
   })
 
-  if (!profile?.slug || profile.tenantId == null || profile.tenantId === '') {
-    return null
+  // Login may only return tenant_schema (no tenant id yet)
+  if (!profile?.slug) return null
+  if (profile.tenantId == null || profile.tenantId === '') {
+    return { ...profile, tenantId: null }
   }
   return profile
 }

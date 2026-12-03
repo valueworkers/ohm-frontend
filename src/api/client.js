@@ -157,19 +157,26 @@ function shouldForceLogout({ path, status, message }) {
 }
 
 export async function apiRequest(path, options = {}) {
-  const { auth = false, headers: customHeaders, tenantSlug, ...rest } = options
+  const {
+    auth = false,
+    headers: customHeaders,
+    tenantSlug,
+    omitTenant = false,
+    ...rest
+  } = options
   const cleanPath = path.replace(/^\//, '')
   const url = `${getBaseUrl()}${cleanPath}`
   const isFormData =
     typeof FormData !== 'undefined' && rest.body instanceof FormData
-  // X-Tenant only on tenant sites (slug.o-hm.com or /t/...), never on o-hm.com
-  const onTenantSite = Boolean(resolveCurrentTenantSlug())
-  const slug = onTenantSite
-    ? tenantSlug ||
-      customHeaders?.['X-Tenant'] ||
-      customHeaders?.['x-tenant'] ||
-      resolveCurrentTenantSlug()
-    : null
+  // Explicit tenantSlug always wins (e.g. login tenant_schema for My tenants).
+  // Otherwise auto-send only on tenant template hosts/paths.
+  const explicitSlug =
+    tenantSlug ||
+    customHeaders?.['X-Tenant'] ||
+    customHeaders?.['x-tenant'] ||
+    null
+  const siteSlug = resolveCurrentTenantSlug()
+  const slug = omitTenant ? null : explicitSlug || siteSlug || null
 
   const headers = {
     Accept: 'application/json',
@@ -177,7 +184,7 @@ export async function apiRequest(path, options = {}) {
     ...customHeaders,
   }
 
-  if (!onTenantSite) {
+  if (!slug || omitTenant) {
     delete headers['X-Tenant']
     delete headers['x-tenant']
   }

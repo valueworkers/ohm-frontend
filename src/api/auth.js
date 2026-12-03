@@ -99,12 +99,40 @@ export function saveAuthSession(payload) {
     payload?.refresh_token ||
     null
 
-  const tenant = extractTenantFromAuthPayload(payload)
+  const tenantSchema =
+    String(
+      payload?.tenant_schema ||
+        payload?.schema_name ||
+        payload?.tenant?.schema_name ||
+        payload?.tenant?.slug ||
+        ''
+    ).trim() || null
+  const currentSchema =
+    String(payload?.current_schema || '').trim() || null
+
+  let tenant = extractTenantFromAuthPayload({
+    ...payload,
+    tenant_schema: tenantSchema,
+    slug: tenantSchema,
+  })
+  if (!tenant && tenantSchema) {
+    tenant = {
+      slug: tenantSchema,
+      schema_name: tenantSchema,
+      tenantId: payload?.tenant_id ?? payload?.tenant?.id ?? null,
+      name: payload?.tenant?.name || null,
+    }
+  } else if (tenant && tenantSchema && !tenant.slug) {
+    tenant = { ...tenant, slug: tenantSchema, schema_name: tenantSchema }
+  }
+
   const user = normalizeUser(payload?.user)
 
   const session = {
     message: payload?.message || '',
-    schema_name: payload?.schema_name || null,
+    current_schema: currentSchema,
+    tenant_schema: tenantSchema,
+    schema_name: tenantSchema,
     user,
     access,
     refresh,

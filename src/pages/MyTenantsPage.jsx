@@ -91,8 +91,16 @@ function MyTenantsPage() {
     setEditingId(tenant.id)
     setEditForm({
       name: tenant.name || tenant.organization_name || '',
-      contact_email: tenant.contact_email || tenant.email || '',
-      contact_phone: tenant.contact_phone || tenant.phone || '',
+      contact_email:
+        tenant.contact_email ||
+        tenant.contact_emails?.primary ||
+        tenant.email ||
+        '',
+      contact_phone:
+        tenant.contact_phone ||
+        tenant.contact_phones?.primary ||
+        tenant.phone ||
+        '',
       timezone: tenant.timezone || 'Asia/Kolkata',
       default_currency: tenant.default_currency || 'INR',
       tags: Array.isArray(tenant.tags) ? tenant.tags.join(', ') : '',
@@ -254,11 +262,27 @@ function MyTenantsPage() {
                   <dl className="my-tenants-summary">
                     <div>
                       <dt>Email</dt>
-                      <dd>{tenant.contact_email || '—'}</dd>
+                      <dd>
+                        {tenant.contact_email ||
+                          tenant.contact_emails?.primary ||
+                          '—'}
+                      </dd>
                     </div>
                     <div>
                       <dt>Phone</dt>
-                      <dd>{tenant.contact_phone || '—'}</dd>
+                      <dd>
+                        {tenant.contact_phone ||
+                          tenant.contact_phones?.primary ||
+                          '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Plan</dt>
+                      <dd>
+                        {tenant.plan_name ||
+                          tenant.subscriptions?.[0]?.plan_name ||
+                          '—'}
+                      </dd>
                     </div>
                     <div>
                       <dt>Timezone</dt>
