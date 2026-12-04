@@ -195,14 +195,15 @@ const withPeriodFilters = (requestUrl, { year, month, showAllMonths }) => {
   if (!requestUrl) return null
   try {
     const url = new URL(requestUrl)
-    url.searchParams.set('year', String(year))
+    // Billing invoices filter on period_start (Django lookups), not legacy year/month.
+    url.searchParams.delete('year')
+    url.searchParams.delete('month')
+    url.searchParams.set('period_start__year', String(year))
     if (!showAllMonths) {
-      url.searchParams.set('month', String(month))
+      url.searchParams.set('period_start__month', String(month))
     } else {
-      url.searchParams.delete('month')
+      url.searchParams.delete('period_start__month')
     }
-    url.searchParams.delete('period_start__year')
-    url.searchParams.delete('period_start__month')
     return url.toString()
   } catch {
     return requestUrl
@@ -255,38 +256,85 @@ const formatPaidDatesCell = (paidDates) => {
   return paidDates.map((date) => formatDateTime(date)).join('; ')
 }
 
-/** Flatten grouped GET /booking/invoices/ results into one table row per invoice. */
+const toDisplayText = (value) => {
+  if (value == null || value === '') return ''
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
+  if (typeof value !== 'object') return ''
+  if (value.address != null && value.address !== value) {
+    const nested = toDisplayText(value.address)
+    if (nested) return nested
+  }
+  return [
+    value.line1,
+    value.line2,
+    value.address_line1,
+    value.address_line2,
+    value.locality,
+    value.city,
+    value.state,
+    value.pincode || value.postal_code,
+    value.name,
+  ]
+    .map((part) => (typeof part === 'string' || typeof part === 'number' ? String(part).trim() : ''))
+    .filter(Boolean)
+    .join(', ')
+}
+
+const mapInvoiceRow = (invoice, group = {}) => {
+  const booking = invoice?.booking && typeof invoice.booking === 'object' ? invoice.booking : {}
+  const patientObj = invoice?.patient && typeof invoice.patient === 'object' ? invoice.patient : null
+  const patientId =
+    group.patient_id ??
+    patientObj?.patient_id ??
+    patientObj?.id ??
+    (typeof invoice.patient === 'number' || typeof invoice.patient === 'string' ? invoice.patient : null)
+  const patientName =
+    group.patient_name ||
+    patientObj?.name ||
+    invoice.patient_name ||
+    null
+
+  return {
+    ...invoice,
+    user_id: group.user_id ?? invoice.user_id ?? invoice.user ?? null,
+    user_name: group.user_name ?? invoice.user_name ?? null,
+    patient_id: patientId,
+    patient: patientId,
+    patient_name: patientName,
+    group_total_invoice_amount: group.total_invoice_amount,
+    group_total_paid: group.total_paid,
+    group_total_balance: group.total_balance,
+    booking_order_id: booking.order_id ?? invoice.secondary_order ?? invoice.primary_order ?? null,
+    booking_venue: booking.venue ?? invoice.venue ?? null,
+    booking_locality:
+      toDisplayText(booking.locality) ||
+      toDisplayText(booking.address) ||
+      toDisplayText(invoice.location) ||
+      null,
+    booking_location_type:
+      booking.location_type ?? invoice.booking_type ?? invoice.booking_entity ?? null,
+    booking_service: booking.service ?? invoice.service ?? null,
+    booking_package: booking.package ?? invoice.package ?? null,
+    booking_location: toDisplayText(booking.location) || toDisplayText(invoice.location) || null,
+    paid_date: extractPaidDates(invoice.payments),
+  }
+}
+
+/** Normalize GET /api/billing/invoices/ results (flat invoices or legacy grouped). */
 const flattenBookingInvoiceResults = (results) => {
   if (!Array.isArray(results)) return []
   const rows = []
-  for (const group of results) {
-    const invoices = Array.isArray(group?.invoices) ? group.invoices : []
-    for (const invoice of invoices) {
-      const booking = invoice?.booking || {}
-      rows.push({
-        ...invoice,
-        user_id: group.user_id,
-        user_name: group.user_name,
-        patient_id: group.patient_id,
-        patient: group.patient_id,
-        patient_name: group.patient_name,
-        group_total_invoice_amount: group.total_invoice_amount,
-        group_total_paid: group.total_paid,
-        group_total_balance: group.total_balance,
-        booking_order_id: booking.order_id ?? null,
-        booking_venue: booking.venue ?? null,
-        booking_locality: (() => {
-          const locality = String(booking.locality ?? '').trim()
-          if (locality) return locality
-          const address = String(booking.address ?? '').trim()
-          return address || null
-        })(),
-        booking_location_type: booking.location_type ?? null,
-        booking_service: booking.service ?? null,
-        booking_package: booking.package ?? null,
-        booking_location: booking.location ?? null,
-        paid_date: extractPaidDates(invoice.payments),
-      })
+  for (const item of results) {
+    if (!item || typeof item !== 'object') continue
+    if (Array.isArray(item.invoices)) {
+      for (const invoice of item.invoices) {
+        rows.push(mapInvoiceRow(invoice, item))
+      }
+      continue
+    }
+    // Flat billing invoice row
+    if (item.invoice_number != null || item.id != null) {
+      rows.push(mapInvoiceRow(item))
     }
   }
   return rows
@@ -622,7 +670,7 @@ const Invoices = () => {
       const resolved = href
         ? resolveRequestUrl(href, baseUrl)
         : baseUrl
-          ? `${baseUrl}/booking/invoices/`
+          ? `${baseUrl}/api/billing/invoices/`
           : null
       if (!resolved) return null
       const size = resolveRequestPageSize(pageSize, totalCountRef.current)
@@ -846,7 +894,7 @@ const Invoices = () => {
       setGeneratingPdfInvoiceId(invoiceId)
       setError('')
       try {
-        const response = await axios.get(`${baseUrl}/booking/invoices/${invoiceId}/`, {
+        const response = await axios.get(`${baseUrl}/api/billing/invoices/${invoiceId}/`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         const opened = openInvoiceDetailPdf(response.data)
@@ -1120,7 +1168,7 @@ const Invoices = () => {
           <p className="text-xs font-bold text-slate-900">{periodLabel}</p>
         </div>
         <div className="rounded border border-slate-200 bg-white p-1.5">
-          <p className="text-[9px] font-semibold uppercase text-slate-500">Customer groups</p>
+          <p className="text-[9px] font-semibold uppercase text-slate-500">Invoices</p>
           <p className="text-xs font-bold text-slate-900">{pagination.count}</p>
         </div>
         <div className="rounded border border-slate-200 bg-white p-1.5">

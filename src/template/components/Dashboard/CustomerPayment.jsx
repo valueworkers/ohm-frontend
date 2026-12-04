@@ -39,11 +39,35 @@ const formatBookingLocationType = (value) => {
   return raw.replace(/_/g, ' ');
 };
 
+const toLocationDisplayText = (value) => {
+  if (value == null || value === '') return '';
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
+  if (typeof value !== 'object') return '';
+  if (value.address != null && value.address !== value) {
+    const nested = toLocationDisplayText(value.address);
+    if (nested) return nested;
+  }
+  return [
+    value.line1,
+    value.line2,
+    value.address_line1,
+    value.address_line2,
+    value.locality,
+    value.city,
+    value.state,
+    value.pincode || value.postal_code,
+    value.name,
+  ]
+    .map((part) => (typeof part === 'string' || typeof part === 'number' ? String(part).trim() : ''))
+    .filter(Boolean)
+    .join(', ');
+};
+
 /** Prefer booking.locality; if null/empty use booking.address. */
 const resolveBookingLocality = (booking) => {
-  const locality = String(booking?.locality ?? '').trim();
+  const locality = toLocationDisplayText(booking?.locality);
   if (locality) return locality;
-  const address = String(booking?.address ?? '').trim();
+  const address = toLocationDisplayText(booking?.address);
   return address || '—';
 };
 
@@ -366,7 +390,7 @@ const CustomerPayment = () => {
   });
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
 
-  // Adjust discount/premium modal (loads invoice via GET /booking/invoices/:id/)
+  // Adjust discount/premium modal (loads invoice via GET /api/billing/invoices/:id/)
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
   const [adjustInvoice, setAdjustInvoice] = useState(null);
   const [adjustTransaction, setAdjustTransaction] = useState(null);
@@ -609,7 +633,7 @@ const CustomerPayment = () => {
         apiUrl = withOrdering(withPageSize(url, pageSizeRef.current), listOrderingRef.current);
       } else {
         // Build URL with query parameters
-        const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/booking/invoices/`;
+        const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/billing/invoices/`;
         const params = [];
         
         // Add search query if provided
@@ -617,9 +641,14 @@ const CustomerPayment = () => {
           params.push(`search=${encodeURIComponent(searchQuery.trim())}`);
         }
         
-        // Add month filter: selectedMonth is "YYYY-MM", API expects period_start__month=1..12 (1=Jan, 12=Dec)
+        // selectedMonth is "YYYY-MM" → billing period_start lookups
         if (monthFilter && monthFilter.length >= 7) {
-          const monthNum = parseInt(monthFilter.split('-')[1], 10);
+          const [yearPart, monthPart] = monthFilter.split('-');
+          const yearNum = parseInt(yearPart, 10);
+          const monthNum = parseInt(monthPart, 10);
+          if (yearNum >= 2000 && yearNum <= 2100) {
+            params.push(`period_start__year=${yearNum}`);
+          }
           if (monthNum >= 1 && monthNum <= 12) {
             params.push(`period_start__month=${monthNum}`);
           }
@@ -663,18 +692,15 @@ const CustomerPayment = () => {
       setCurrentPage(response.data?.current_page || 1);
       setTotalPages(response.data?.total_pages || 1);
 
-      // API shape (updated):
-      // results[] = { user_id, user_name, patient_id, patient_name, patient_registration_date, patient_phone, total_invoice_amount, total_paid, total_balance, invoices[] }
-      // invoices[] = { id, invoice_number, issued_date, total_amount, paid_amount, remaining_amount, status, payments[], booking: { service, package, locality, ... } }
-      // payments[] = { id, amount, method, paid_date, reference, is_verified, created_at }
-      const resultsData = response.data?.results || [];
-      
-      // Flatten the structure: extract all invoices from all results
+      // Billing API may return:
+      // 1) Flat invoices: results[] = { id, invoice_number, patient, patient_name, ... }
+      // 2) Legacy grouped: results[] = { patient_id, patient_name, invoices[] }
+      const resultsData = response.data?.results || response.data?.result || [];
       const allInvoices = [];
-      resultsData.forEach(result => {
-        if (result.invoices && Array.isArray(result.invoices)) {
-          result.invoices.forEach(invoice => {
-            // Store full invoice data with parent result info
+      resultsData.forEach((result) => {
+        if (!result || typeof result !== 'object') return;
+        if (Array.isArray(result.invoices)) {
+          result.invoices.forEach((invoice) => {
             allInvoices.push({
               ...invoice,
               user_id: result.user_id,
@@ -687,6 +713,29 @@ const CustomerPayment = () => {
               total_paid: result.total_paid,
               total_balance: result.total_balance,
             });
+          });
+          return;
+        }
+        if (result.invoice_number != null || result.id != null) {
+          const patientObj =
+            result.patient && typeof result.patient === 'object' ? result.patient : null;
+          allInvoices.push({
+            ...result,
+            user_id: result.user_id ?? result.user ?? null,
+            user_name: result.user_name || null,
+            patient_id:
+              result.patient_id ??
+              patientObj?.patient_id ??
+              patientObj?.id ??
+              (typeof result.patient === 'number' || typeof result.patient === 'string'
+                ? result.patient
+                : null),
+            patient_name: result.patient_name || patientObj?.name || null,
+            patient_registration_date: result.patient_registration_date || null,
+            patient_phone: result.patient_phone || patientObj?.phone || patientObj?.mobile || '',
+            total_invoice_amount: result.total_invoice_amount ?? result.total_amount,
+            total_paid: result.total_paid ?? result.paid_amount,
+            total_balance: result.total_balance ?? result.remaining_amount,
           });
         }
       });
@@ -705,18 +754,19 @@ const CustomerPayment = () => {
         const paymentDetails = invoice.payments || invoice.payment_details || [];
         const lastPayment = paymentDetails.length > 0 ? paymentDetails[paymentDetails.length - 1] : null;
         
+        const invoicePk = invoice.id ?? invoice.invoice_number ?? index;
         return {
-          id: `invoice_${invoice.invoice_number}_${index}`,
-          invoiceId: invoice.invoice_number, // Use invoice_number as ID since we don't have invoice.id
+          id: `invoice_${invoicePk}_${index}`,
+          invoiceId: invoicePk,
           invoiceNumber: invoice.invoice_number,
-          invoiceDate: invoice.issued_date,
-          timestamp: invoice.issued_date,
+          invoiceDate: invoice.issued_date || invoice.created_at || invoice.period_start,
+          timestamp: invoice.issued_date || invoice.created_at || invoice.period_start,
           patientId: invoice.patient_id,
           patientName: invoice.patient_name || `Patient #${invoice.patient_id}`,
           patientPhone: invoice.patient_phone || '',
           onboardedDate: invoice.patient_registration_date || null,
           userId: invoice.user_id,
-          userName: invoice.user_name || `User #${invoice.user_id}`,
+          userName: invoice.user_name || (invoice.user_id != null ? `User #${invoice.user_id}` : '—'),
           groupTotalInvoiceAmount:
             invoice.total_invoice_amount != null && invoice.total_invoice_amount !== ''
               ? parseFloat(invoice.total_invoice_amount)
@@ -733,8 +783,7 @@ const CustomerPayment = () => {
           paidAmount: parseFloat(invoice.paid_amount || invoice.paid || 0),
           remainingAmount: parseFloat(invoice.remaining_amount || invoice.balance || 0),
           status: invoice.status || (parseFloat(invoice.remaining_amount || invoice.balance || 0) <= 0 ? 'PAID' : 'PENDING'),
-          dueDate: invoice.issued_date, // Use issued_date as due date
-          // Store payment details for later use
+          dueDate: invoice.issued_date || invoice.due_date,
           payments: paymentDetails.map(payment => ({
             id: payment.id,
             created_at: payment.created_at,
@@ -747,14 +796,13 @@ const CustomerPayment = () => {
             reference: payment.reference,
             is_verified: payment.is_verified === 'True' || payment.is_verified === true,
           })),
-          // For backward compatibility with existing code
           totalPayableAmount: parseFloat(invoice.total_amount || invoice.invoice_amount || 0),
           invoiceAmount: parseFloat(invoice.total_amount || invoice.invoice_amount || 0),
           amountPaid: parseFloat(invoice.paid_amount || invoice.paid || 0),
           paymentDate: lastPayment ? (lastPayment.paid_date || lastPayment.created_at) : null,
           paymentMode: lastPayment ? lastPayment.method : null,
           paymentMethod: lastPayment ? lastPayment.method : null,
-          date: invoice.issued_date, // For filtering
+          date: invoice.issued_date || invoice.created_at || invoice.period_start,
           booking: invoice.booking || null,
         };
       });
@@ -820,7 +868,7 @@ const CustomerPayment = () => {
     setIsLoadingMemberHistory(true);
     setMemberHistoryPayments([]);
     try {
-      const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/booking/invoices/`;
+      const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/billing/invoices/`;
       const params = [
         `patient=${member.patientId}`,
         `filter_months=${Math.max(1, Math.min(12, months))}`,
@@ -905,7 +953,7 @@ const CustomerPayment = () => {
     setIsLoadingSummary(true);
     try {
       const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/invoices/summary`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/invoices/summary`,
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -1005,7 +1053,7 @@ const CustomerPayment = () => {
       const paid_date = `${payForm.paidDate}T00:00:00+05:30`;
 
       await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/payments/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/`,
         {
           invoice_id: Number(invoiceId),
           amount: amount.toFixed(2),
@@ -1106,7 +1154,7 @@ const CustomerPayment = () => {
         payload.patient_id = Number(patientId);
       }
       await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/payments/create-unmapped/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/create-unmapped/`,
         payload,
         {
           headers: {
@@ -1179,7 +1227,7 @@ const CustomerPayment = () => {
 
     try {
       const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/invoices/${inv.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/invoices/${inv.id}/`,
         {
           headers: { Authorization: `Bearer ${accessToken}` },
         }
@@ -1262,7 +1310,7 @@ const CustomerPayment = () => {
       setIsSavingPaymentEdit(true);
       setError('');
       await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/payments/${editPayment.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/${editPayment.id}/`,
         payload,
         {
           headers: {
@@ -1297,7 +1345,7 @@ const CustomerPayment = () => {
     try {
       setIsDeletingPayment(true);
       setError('');
-      await axios.delete(`${import.meta.env.VITE_BASEURL_CARE}/booking/payments/${editPayment.id}/`, {
+      await axios.delete(`${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/${editPayment.id}/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       closeEditPaymentModal();
@@ -2021,7 +2069,7 @@ const CustomerPayment = () => {
       setIsSavingAdjustment(true);
       setError('');
       await axios.patch(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/invoices/${adjustInvoice.id}/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/invoices/${adjustInvoice.id}/`,
         payload,
         {
           headers: {

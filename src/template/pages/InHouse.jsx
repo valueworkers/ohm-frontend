@@ -2984,7 +2984,7 @@ const InHouse = () => {
     setUpfrontPaymentError('')
     try {
       await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/payments/upfront-payment/`,
+        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/upfront-payment/`,
         {
           primary_order_id: Number(upfrontPaymentOrderId),
           amount: amount.toFixed(2),
