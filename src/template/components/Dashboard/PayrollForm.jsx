@@ -401,7 +401,7 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
     );
   };
 
-  // Combined payroll reports: refresh then GET /api/payroll/reports/
+  // GET /api/payroll/reports/?user_id=…
   const fetchPayrollReports = async () => {
     if (!employee) return { reports: [], attendanceData: {} };
     if (payrollReportsInflightRef.current) return payrollReportsInflightRef.current;
@@ -420,18 +420,6 @@ const PayrollForm = ({ employee, isOpen, onClose, attendanceRecords = {}, viewMo
         }
 
         const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-        const authHeaders = {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        };
-
-        // Refresh salary reports for this user before listing
-        await axios.post(
-          `${baseUrl}/api/payroll/reports/refresh/`,
-          { user_id: Number(employee.id) || employee.id },
-          { headers: authHeaders },
-        );
-
         const apiUrl = `${baseUrl}/api/payroll/reports/?user_id=${employee.id}`;
         const response = await axios.get(apiUrl, {
           headers: { Authorization: `Bearer ${accessToken}` },

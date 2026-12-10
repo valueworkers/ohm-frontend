@@ -196,16 +196,6 @@ export const deleteSalaryStructure = async (tenantSlug, structureId) => {
   await api.delete(`api/payroll/salary-structures/${id}/`, tenantOpts(tenantSlug))
 }
 
-export const refreshSalaryReports = async (tenantSlug, userId) => {
-  const id = requireId(userId, 'Employee')
-  const { data } = await api.post(
-    'api/payroll/reports/refresh/',
-    { user_id: Number.isFinite(Number(id)) ? Number(id) : id },
-    tenantOpts(tenantSlug),
-  )
-  return unwrap(data)
-}
-
 export const fetchSalaryReports = async (tenantSlug, params = {}) => {
   const { data } = await api.get('api/payroll/reports/', {
     ...tenantOpts(tenantSlug),

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import axios from 'axios'
 import {
   FiLock,
   FiBell,
@@ -23,9 +22,21 @@ import {
   FaXTwitter,
   FaGlobe,
 } from 'react-icons/fa6'
-import { invalidateFaqContactsCache } from '../api/faqContactsApi'
+import {
+  buildSocialContactPayload,
+  buildSupportContactPayload,
+  createContact,
+  deleteContact,
+  formatMobileNumber,
+  isSocialContactRow,
+  isSupportContactRow,
+  listContacts,
+  normalizePlatformValue,
+  phoneDigitsFromValue,
+  updateContact,
+} from '../api/contentContactsApi'
+import SettingsFaqsPanel from '../components/SettingsFaqsPanel'
 
-const FAQ_CONTACTS_PATH = '/faq/contacts/'
 const DRAFT_KEYS_TO_CLEAR = [
   'settings_contact_social_draft_v4',
   'settings_contact_social_draft_v3',
@@ -37,7 +48,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const URL_REGEX = /^https?:\/\//i
 const CONTACT_PLATFORM = 'other'
 
-/** Matches backend Platform TextChoices on /faq/contacts/ */
+/** Matches backend platform values on /api/content/contacts/ */
 const SOCIAL_PLATFORMS = [
   { value: 'facebook', label: 'Facebook' },
   { value: 'twitter', label: 'Twitter/X' },
@@ -52,39 +63,20 @@ const SOCIAL_PLATFORMS = [
 
 const SOCIAL_PLATFORM_VALUES = new Set(SOCIAL_PLATFORMS.map((p) => p.value))
 
-const normalizePlatformValue = (value) => {
-  const raw = String(value || '').trim().toLowerCase()
-  if (raw === 'x' || raw === 'twitter/x') return 'twitter'
-  if (raw === 'qoura') return 'quora'
-  if (SOCIAL_PLATFORM_VALUES.has(raw)) return raw
-  return 'other'
-}
-
 const createSocialLinkId = () => `social-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
 
 const createSocialLink = ({ platform = 'facebook', label = '', url = '', apiId = null } = {}) => {
   const normalizedPlatform = normalizePlatformValue(platform)
+  const safePlatform = SOCIAL_PLATFORM_VALUES.has(normalizedPlatform)
+    ? normalizedPlatform
+    : 'other'
   return {
     id: apiId != null ? `api-${apiId}` : createSocialLinkId(),
     apiId,
-    platform: normalizedPlatform,
+    platform: safePlatform,
     label: String(label || '').trim(),
     url: String(url || '').trim(),
   }
-}
-
-const formatMobileNumber = (phone) => {
-  const digits = String(phone || '').replace(/\D/g, '')
-  if (!digits) return ''
-  if (digits.startsWith('91') && digits.length >= 12) return `+${digits}`
-  const local = digits.slice(-10)
-  return local ? `+91${local}` : ''
-}
-
-const phoneDigitsFromValue = (phone) => {
-  const digits = String(phone || '').replace(/\D/g, '')
-  if (!digits) return ''
-  return digits.slice(-10)
 }
 
 const emptyContactForm = () => ({
@@ -106,72 +98,20 @@ const clearContactDrafts = () => {
   })
 }
 
-const notifyFaqContactsUpdated = () => {
-  invalidateFaqContactsCache()
-  window.dispatchEvent(new Event('faq-contacts-updated'))
-}
-
-const getAuthHeaders = () => {
-  const accessToken = localStorage.getItem('access_token')
-  if (!accessToken) return null
-  return { Authorization: `Bearer ${accessToken}` }
-}
-
-const getContactsApiUrl = () => {
-  const base = String(import.meta.env.VITE_BASEURL_CARE || '').replace(/\/$/, '')
-  return `${base}${FAQ_CONTACTS_PATH}`
-}
-
-const getContactDetailApiUrl = (id) => {
-  const base = getContactsApiUrl().replace(/\/?$/, '/')
-  return `${base}${encodeURIComponent(String(id))}/`
-}
-
 const friendlyContactError = (error) => {
-  const status = error?.response?.status
-  if (status === 401 || status === 403) return 'You do not have permission to save contacts. Please sign in again.'
-  if (status >= 500) return 'The server is unavailable right now. Please try again shortly.'
-  if (!error?.response && String(error?.message || '').toLowerCase().includes('network')) {
-    return 'Network error. Check your connection and try again.'
+  const message = String(error?.message || '').trim()
+  if (!message) return 'Unable to save contact settings. Please try again.'
+  if (/401|403|unauthorized|forbidden/i.test(message)) {
+    return 'You do not have permission to save contacts. Please sign in again.'
   }
-  const data = error?.response?.data
-  if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail.trim()
-  if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim()
-  if (data && typeof data === 'object') {
-    const firstKey = Object.keys(data)[0]
-    const firstVal = firstKey ? data[firstKey] : null
-    if (typeof firstVal === 'string') return firstVal
-    if (Array.isArray(firstVal) && firstVal[0]) return String(firstVal[0])
-  }
-  return 'Unable to save contact settings. Please try again.'
+  if (/network/i.test(message)) return 'Network error. Check your connection and try again.'
+  return message
 }
 
-const toContactsList = (payload) => {
-  if (Array.isArray(payload)) return payload
-  if (Array.isArray(payload?.results)) return payload.results
-  if (Array.isArray(payload?.data)) return payload.data
-  if (payload && typeof payload === 'object' && (payload.mobile_number || payload.email || payload.url || payload.id)) {
-    return [payload]
-  }
-  return []
-}
-
-const isSupportContactRow = (item) => {
-  const platform = normalizePlatformValue(item?.platform)
-  const hasContactFields = Boolean(item?.mobile_number || item?.email)
-  const hasUrl = Boolean(String(item?.url || '').trim())
-  return platform === CONTACT_PLATFORM && hasContactFields && !hasUrl
-}
-
-const isSocialContactRow = (item) => Boolean(String(item?.url || '').trim())
-
-const pickOtherContact = (payload) => {
-  const list = toContactsList(payload)
-  return list.find((item) => isSupportContactRow(item)) || null
-}
-
-const pickSocialContacts = (payload) =>
-  toContactsList(payload)
+const formFromContactsApi = (rows) => {
+  const list = Array.isArray(rows) ? rows : []
+  const support = list.find((item) => isSupportContactRow(item)) || null
+  const socialLinks = list
     .filter((item) => isSocialContactRow(item))
     .map((item) =>
       createSocialLink({
@@ -181,10 +121,6 @@ const pickSocialContacts = (payload) =>
         url: item?.url || '',
       })
     )
-
-const formFromContactsApi = (payload) => {
-  const support = pickOtherContact(payload)
-  const socialLinks = pickSocialContacts(payload)
   return {
     apiId: support?.id ?? null,
     displayName: String(support?.display_name || '').trim(),
@@ -267,23 +203,16 @@ const Settings = () => {
   const [isLoadingContact, setIsLoadingContact] = useState(false)
   const [contactLoadError, setContactLoadError] = useState('')
 
-  const applyContactsFromApi = useCallback((payload) => {
-    setContactForm(formFromContactsApi(payload))
+  const applyContactsFromApi = useCallback((rows) => {
+    setContactForm(formFromContactsApi(rows))
   }, [])
 
   const reloadContacts = useCallback(async () => {
-    const headers = getAuthHeaders()
-    if (!headers) {
-      setContactLoadError('Please sign in again to load contact settings.')
-      setContactForm(emptyContactForm())
-      return
-    }
-
     setIsLoadingContact(true)
     setContactLoadError('')
     try {
-      const { data } = await axios.get(getContactsApiUrl(), { headers })
-      applyContactsFromApi(data)
+      const rows = await listContacts({ ordering: '-created_at' })
+      applyContactsFromApi(rows)
     } catch (error) {
       setContactForm(emptyContactForm())
       setContactLoadError(friendlyContactError(error))
@@ -403,23 +332,15 @@ const Settings = () => {
       return
     }
 
-    const headers = getAuthHeaders()
-    if (!headers) {
-      setSocialSaveStatus('error')
-      setSocialSaveMessage('Please sign in again to delete social links.')
-      return
-    }
-
     setDeletingSocialId(id)
     setSocialSaveStatus('saving')
     setSocialSaveMessage('')
 
     try {
-      await axios.delete(getContactDetailApiUrl(link.apiId), { headers })
+      await deleteContact(link.apiId)
       removeSocialLinkLocal(id)
       setSocialSaveStatus('saved')
       setSocialSaveMessage('Social link deleted successfully.')
-      notifyFaqContactsUpdated()
       await reloadContacts()
     } catch (error) {
       setSocialSaveStatus('error')
@@ -493,43 +414,26 @@ const Settings = () => {
   const handleSaveContact = async () => {
     if (!validateSupportContact()) return
 
-    const headers = getAuthHeaders()
-    if (!headers) {
-      setContactSaveStatus('error')
-      setContactSaveMessage('Please sign in again to save contact settings.')
-      return
-    }
-
     setContactSaveStatus('saving')
     setContactSaveMessage('')
 
-    const apiPayload = {
-      display_name: String(contactForm.displayName).trim(),
-      mobile_number: formatMobileNumber(contactForm.phone),
-      email: String(contactForm.email).trim(),
+    const apiPayload = buildSupportContactPayload({
+      displayName: contactForm.displayName,
+      phone: contactForm.phone,
+      email: contactForm.email,
       platform: CONTACT_PLATFORM,
-    }
-
-    const authJsonHeaders = {
-      ...headers,
-      'Content-Type': 'application/json',
-    }
+    })
 
     try {
       if (contactForm.apiId != null) {
-        await axios.patch(getContactDetailApiUrl(contactForm.apiId), apiPayload, {
-          headers: authJsonHeaders,
-        })
+        await updateContact(contactForm.apiId, apiPayload)
         setContactSaveStatus('saved')
         setContactSaveMessage('Contact updated successfully.')
       } else {
-        await axios.post(getContactsApiUrl(), apiPayload, {
-          headers: authJsonHeaders,
-        })
+        await createContact(apiPayload)
         setContactSaveStatus('saved')
         setContactSaveMessage('Contact saved successfully.')
       }
-      notifyFaqContactsUpdated()
       await reloadContacts()
     } catch (error) {
       setContactSaveStatus('error')
@@ -539,13 +443,6 @@ const Settings = () => {
 
   const handleSaveSocialLinks = async () => {
     if (!validateSocialLinks()) return
-
-    const headers = getAuthHeaders()
-    if (!headers) {
-      setSocialSaveStatus('error')
-      setSocialSaveMessage('Please sign in again to save social links.')
-      return
-    }
 
     setSocialSaveStatus('saving')
     setSocialSaveMessage('')
@@ -570,19 +467,14 @@ const Settings = () => {
     try {
       await Promise.all(
         linksToSave.map((link) =>
-          axios.post(
-            getContactsApiUrl(),
-            {
-              display_name: link.label,
+          createContact(
+            buildSocialContactPayload({
+              displayName: link.label,
               platform: link.platform,
               url: link.url,
-            },
-            {
-              headers: {
-                ...headers,
-                'Content-Type': 'application/json',
-              },
-            }
+              mobileNumber: contactForm.phone,
+              email: contactForm.email,
+            })
           )
         )
       )
@@ -593,7 +485,6 @@ const Settings = () => {
           ? 'New social link saved successfully.'
           : `${linksToSave.length} new social links saved successfully.`
       )
-      notifyFaqContactsUpdated()
       await reloadContacts()
     } catch (error) {
       setSocialSaveStatus('error')
@@ -690,7 +581,9 @@ const Settings = () => {
       <div className="max-w-5xl mx-auto px-4 py-6 sm:px-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
-          <p className="text-slate-500 mt-1">Manage notifications, account security, and public contact links</p>
+          <p className="text-slate-500 mt-1">
+            Manage notifications, account security, public contact links, and FAQs
+          </p>
         </div>
 
         <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
@@ -721,6 +614,15 @@ const Settings = () => {
               }`}
             >
               Contact &amp; Social
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('faqs')}
+              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors duration-150 ${
+                tab === 'faqs' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              FAQ&apos;s
             </button>
           </div>
 
@@ -806,7 +708,7 @@ const Settings = () => {
                   error: contactErrors.displayName,
                   icon: <FiUser className="h-[18px] w-[18px]" aria-hidden="true" />,
                   placeholder: 'Display name',
-                  helper: 'From /faq/contacts/ when platform is other',
+                  helper: 'From /api/content/contacts/ when platform is other',
                 })}
 
                 <div>
@@ -1115,6 +1017,8 @@ const Settings = () => {
               </div>
             </div>
           )}
+
+          {tab === 'faqs' ? <SettingsFaqsPanel /> : null}
         </div>
       </div>
     </div>

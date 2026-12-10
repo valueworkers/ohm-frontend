@@ -6,6 +6,9 @@ import { FaWhatsapp } from 'react-icons/fa'
 import { useFaqContacts } from '../hooks/useFaqContacts'
 import { useTenant } from '../tenantContext'
 import { hasOwnerPrivileges, isCustomer, isMasterAdmin } from '../utils/authRoles'
+import BrandName from './BrandName'
+import { HOME_TAGLINE } from '../constants/homeMarketing'
+import defaultBrandLogo from '../assets/vaishnavi-medicare-logo.jpg'
 
 const links = [
   { label: 'Home', to: '/' },
@@ -19,7 +22,8 @@ const contactIconButtonClass =
 const NavBar = () => {
   const navigate = useNavigate()
   const { contacts } = useFaqContacts()
-  const { name: brandName, logo: brandLogo } = useTenant()
+  const { name: brandName, logo: tenantLogo } = useTenant()
+  const brandLogo = tenantLogo || defaultBrandLogo
   const [open, setOpen] = useState(false)
   const [authUser, setAuthUser] = useState(null)
   const [showUserDropdown, setShowUserDropdown] = useState(false)
@@ -169,8 +173,6 @@ const NavBar = () => {
   const customerUser = isCustomer(authUser)
   const showCreatePersona = isMasterAdmin(authUser)
   const showPersonaPermissions = showCreatePersona
-  const accountLabel = customerUser ? 'Profile' : 'Profile & tenants'
-
   // Handle Care link click with authentication check
   const handleCareClick = (e, to) => {
     if (to === '/senior-care' && !isAuthenticated()) {
@@ -199,36 +201,30 @@ const NavBar = () => {
   return (
     <header className="bg-white shadow-sm sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between">
+        <div className="flex min-h-[4.5rem] items-center justify-between gap-2 sm:gap-3 py-2">
           <Link
             to="/"
-            className="flex items-center shrink-0"
+            className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1 lg:flex-none lg:max-w-[min(100%,22rem)] xl:max-w-none"
             aria-label={`${brandName} home`}
           >
-            {brandLogo ? (
-              <img
-                className="h-12 w-12 object-contain"
-                src={brandLogo}
-                alt={brandName}
-              />
-            ) : (
-              <span
-                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-teal-700 text-lg font-semibold text-white"
-                aria-hidden="true"
-              >
-                {String(brandName || 'C').charAt(0).toUpperCase()}
-              </span>
-            )}
-          </Link>
-          <Link
-            to="/"
-            className="text-xl mr-5 font-semibold tracking-tight text-transparent bg-clip-text bg-linear-to-r from-slate-900 via-emerald-500 to-teal-600 font-['Cormorant_Garamond']"
-          >
-            {brandName}
+            <img
+              className="h-11 w-11 sm:h-14 sm:w-14 rounded-full object-cover shrink-0 border border-slate-200 bg-white"
+              src={brandLogo}
+              alt=""
+            />
+            <BrandName
+              name={brandName || 'Vaishnavi Medicare'}
+              size="md"
+              layout="inline"
+              showTagline
+              uppercase
+              tagline={HOME_TAGLINE}
+              className="min-w-0"
+            />
           </Link>
 
-          <div className="hidden md:flex items-center gap-4 ml-auto">
-            <nav className="flex items-center gap-6">
+          <div className="hidden lg:flex items-center gap-3 xl:gap-4 ml-auto min-w-0 shrink">
+            <nav className="flex items-center gap-4 xl:gap-6 whitespace-nowrap">
               {links.map((link) => (
                 <NavLink
                   key={link.to}
@@ -250,18 +246,18 @@ const NavBar = () => {
               ))}
             </nav>
 
-            <div className="flex items-center gap-1 border-l border-slate-200 pl-4">
+            <div className="hidden xl:flex items-center gap-1.5 border-l border-slate-200 pl-4">
               {contactIcons}
             </div>
           </div>
 
-          <div className="hidden md:flex items-center gap-3 ml-4">
+          <div className="hidden lg:flex items-center gap-2 xl:gap-3 shrink-0">
             {!authUser ? (
               <div className="relative" ref={dropdownRef}>
                 <button
                   type="button"
                   onClick={() => setShowAuthDropdown((prev) => !prev)}
-                  className="px-4 py-2 text-sm font-semibold rounded-full border border-teal-600 text-teal-600 hover:bg-teal-50 transition-colors inline-flex items-center gap-2"
+                  className="px-3 xl:px-4 py-2 text-sm font-semibold rounded-full border border-teal-600 text-teal-600 hover:bg-teal-50 transition-colors inline-flex items-center gap-2"
                   aria-expanded={showAuthDropdown}
                   aria-haspopup="menu"
                 >
@@ -301,27 +297,30 @@ const NavBar = () => {
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-3" ref={dropdownRef}>
+              <div className="relative flex items-center gap-2" ref={dropdownRef}>
                 {userAvatar && !avatarError ? (
                   <img
                     src={userAvatar}
                     alt={displayName}
-                    className="h-10 w-10 rounded-full object-cover border-2 border-teal-200"
+                    className="h-9 w-9 xl:h-10 xl:w-10 rounded-full object-cover border-2 border-teal-200"
                     onError={() => setAvatarError(true)}
                   />
                 ) : (
-                  <div className="h-10 w-10 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center font-semibold">
+                  <div className="h-9 w-9 xl:h-10 xl:w-10 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center font-semibold text-sm">
                     {displayInitial}
                   </div>
                 )}
-                <div className="text-sm min-w-0">
-                  <p className="font-semibold text-slate-900 leading-none truncate max-w-[10rem]">
+                <div className="hidden xl:block text-sm min-w-0">
+                  <p className="font-semibold text-slate-900 leading-none truncate max-w-[9rem]">
                     {displayName}
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowUserDropdown((prev) => !prev)}
                   className="px-3 py-2 text-sm font-medium rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors flex items-center gap-1"
+                  aria-expanded={showUserDropdown}
+                  aria-haspopup="menu"
                 >
                   Menu
                   <svg
@@ -338,25 +337,8 @@ const NavBar = () => {
                     />
                   </svg>
                 </button>
-                {/* <button
-                  type="button"
-                  onClick={handleNotificationsClick}
-                  className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-teal-600 transition-colors"
-                  title="Notifications"
-                  aria-label="Open notifications"
-                >
-                  {unreadNotificationCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[1.15rem] h-[1.15rem] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
-                      {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
-                    </span>
-                  )}
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M9 17a3 3 0 0 0 6 0" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button> */}
                 {showUserDropdown && (
-                  <div className="absolute top-full mt-3 right-4 w-56 rounded-2xl border border-slate-100 bg-white shadow-lg shadow-slate-200/70">
+                  <div className="absolute top-full mt-2 right-0 w-56 rounded-2xl border border-slate-100 bg-white shadow-lg shadow-slate-200/70 z-30">
                     <div className="px-4 py-3 border-b border-slate-100">
                       <p className="text-sm font-semibold text-slate-900 truncate">
                         {displayName}
@@ -366,23 +348,6 @@ const NavBar = () => {
                       ) : null}
                     </div>
                     <div className="py-1.5 text-sm text-slate-600">
-                      <Link
-                        to="/account"
-                        className="block px-4 py-2 hover:bg-slate-50"
-                        onClick={() => setShowUserDropdown(false)}
-                      >
-                        {accountLabel}
-                      </Link>
-                      {!customerUser ? (
-                        <Link
-                          to="/access"
-                          className="block px-4 py-2 hover:bg-slate-50"
-                          onClick={() => setShowUserDropdown(false)}
-                        >
-                          Roles &amp; assignments
-                        </Link>
-                      ) : null}
-                      <div className="border-t border-slate-100 my-1" />
                       <Link
                         to={customerUser ? '/dashboard?section=booking' : '/dashboard'}
                         className="block px-4 py-2 hover:bg-slate-50"
@@ -422,6 +387,15 @@ const NavBar = () => {
                       >
                         Customize Profile
                       </Link>
+                      {!customerUser ? (
+                        <Link
+                          to="/access"
+                          className="block px-4 py-2 hover:bg-slate-50"
+                          onClick={() => setShowUserDropdown(false)}
+                        >
+                          Roles &amp; Assignments
+                        </Link>
+                      ) : null}
                       <div className="border-t border-slate-100 my-1" />
                       <button
                         onClick={() => {
@@ -440,9 +414,11 @@ const NavBar = () => {
           </div>
 
           <button
-            className="md:hidden inline-flex items-center justify-center rounded-md p-2 text-gray-700 hover:bg-gray-100"
+            type="button"
+            className="lg:hidden inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md p-2 text-gray-700 hover:bg-gray-100"
             onClick={() => setOpen((prev) => !prev)}
             aria-label="Toggle menu"
+            aria-expanded={open}
           >
             <svg
               className="h-6 w-6"
@@ -470,13 +446,13 @@ const NavBar = () => {
       </div>
 
       {open && (
-        <div className="md:hidden border-t border-gray-100 bg-white">
+        <div className="lg:hidden border-t border-gray-100 bg-white">
           <div className="px-4 py-3 flex flex-col gap-3">
             {links.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}
-                className="text-sm font-medium text-gray-700"
+                className="text-sm font-medium text-gray-700 min-h-11 inline-flex items-center"
                 onClick={(e) => {
                   handleCareClick(e, link.to);
                   setOpen(false);
@@ -518,22 +494,6 @@ const NavBar = () => {
                   </div>
                 </div>
                 <div className="flex flex-col text-sm text-slate-600">
-                  <Link
-                    to="/account"
-                    className="py-2 hover:text-teal-600"
-                    onClick={() => setOpen(false)}
-                  >
-                    {accountLabel}
-                  </Link>
-                  {!customerUser ? (
-                    <Link
-                      to="/access"
-                      className="py-2 hover:text-teal-600"
-                      onClick={() => setOpen(false)}
-                    >
-                      Roles &amp; assignments
-                    </Link>
-                  ) : null}
                   <Link
                     to={customerUser ? '/dashboard?section=booking' : '/dashboard'}
                     className="py-2 hover:text-teal-600"
@@ -584,6 +544,15 @@ const NavBar = () => {
                   >
                     Customize Profile
                   </Link>
+                  {!customerUser ? (
+                    <Link
+                      to="/access"
+                      className="py-2 hover:text-teal-600"
+                      onClick={() => setOpen(false)}
+                    >
+                      Roles &amp; assignments
+                    </Link>
+                  ) : null}
                 </div>
                 <button
                   onClick={() => {

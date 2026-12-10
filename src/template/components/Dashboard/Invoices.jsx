@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
-import { FiChevronDown, FiChevronUp, FiLoader, FiRefreshCw, FiSearch } from 'react-icons/fi'
+import { FiChevronDown, FiChevronUp, FiLoader, FiRefreshCw, FiSearch, FiX } from 'react-icons/fi'
 import * as XLSX from 'xlsx'
 import { openInvoiceDetailPdf } from '../../utils/invoiceDetailPdf'
 
@@ -25,7 +25,8 @@ const PAGE_SIZE_PRESETS = [20, 40, 60]
 const COLUMN_LABEL_OVERRIDES = {
   patient: 'Patient Id',
   patient_id: 'Patient Id',
-  user_name: 'Customer',
+  patient_phone_number: 'Patient Mobile',
+  user_name: 'Patient Mobile',
   booking_order_id: 'Booking Order',
   booking_venue: 'Venue',
   booking_locality: 'Locality',
@@ -40,23 +41,68 @@ const HIDDEN_COLUMN_KEYS = new Set([
   'payments',
   'invoices',
   'user_id',
+  'user_name',
   'patient',
   'group_total_invoice_amount',
   'group_total_paid',
   'group_total_balance',
   'booking_location',
+  'attention',
+  'to',
+  'your_ref',
+  'your_reference',
+  'yourref',
+  'cc_emails',
+  'cc_email',
+  'bcc_emails',
+  'bcc_email',
+  'booking_entity',
+  'buyer_email',
+  'cgst_amount',
+  'currency',
+  'customer_name',
+  'customer',
+  'due_days',
+  'due_day',
+  'gstin',
+  'igst_amount',
+  'invoice_type_tag',
+  'invoice_type',
+  'is_interstate',
+  'issued_date',
+  'issue_date',
+  'issuer',
+  'items',
+  'notes',
+  'parent_invoice',
+  'pdf',
+  'quote',
+  'resource',
+  'round_off',
+  'secondary_order',
+  'sent_at',
+  'service',
+  'booking_service',
+  'sgst_amount',
+  'ship_to',
+  'state',
+  'state_code',
+  'taxable_amount',
+  'terms',
+  'ternary_order',
+  'user',
+  'venue',
+  'booking_venue',
 ])
 
 const PREFERRED_COLUMN_ORDER = [
   'invoice_number',
   'patient_id',
   'patient_name',
-  'user_name',
+  'patient_phone_number',
   'booking_order_id',
-  'booking_venue',
   'booking_locality',
   'booking_location_type',
-  'booking_service',
   'booking_package',
   'period_start',
   'period_end',
@@ -69,7 +115,6 @@ const PREFERRED_COLUMN_ORDER = [
   'paid_date',
   'remaining_amount',
   'status',
-  'issued_date',
   'due_date',
   'created_at',
   'updated_at',
@@ -88,6 +133,7 @@ const MONEY_COLUMNS = new Set([
 ])
 const LONG_TEXT_COLUMNS = new Set([
   'patient_name',
+  'patient_phone_number',
   'user_name',
   'booking_venue',
   'booking_locality',
@@ -166,8 +212,8 @@ const withListOrdering = (requestUrl, ordering) => {
     const url = new URL(requestUrl)
     const order = String(ordering || '').trim()
     if (
-      order === 'total_invoice_amount' ||
-      order === '-total_invoice_amount' ||
+      order === 'total_amount' ||
+      order === '-total_amount' ||
       order === 'patient_first_name' ||
       order === '-patient_first_name'
     ) {
@@ -183,7 +229,7 @@ const withListOrdering = (requestUrl, ordering) => {
 
 const isAmountOrdering = (ordering) => {
   const order = String(ordering || '').trim()
-  return order === 'total_invoice_amount' || order === '-total_invoice_amount'
+  return order === 'total_amount' || order === '-total_amount'
 }
 
 const isPatientNameOrdering = (ordering) => {
@@ -191,18 +237,42 @@ const isPatientNameOrdering = (ordering) => {
   return order === 'patient_first_name' || order === '-patient_first_name'
 }
 
+const pad2 = (n) => String(n).padStart(2, '0')
+
+const periodRangeFor = (year, month, showAllMonths) => {
+  const y = Number(year)
+  if (!Number.isFinite(y)) return null
+  if (showAllMonths) {
+    return { gte: `${y}-01-01`, lte: `${y}-12-31` }
+  }
+  const m = Number(month)
+  if (!Number.isFinite(m) || m < 1 || m > 12) return null
+  const lastDay = new Date(y, m, 0).getDate()
+  return {
+    gte: `${y}-${pad2(m)}-01`,
+    lte: `${y}-${pad2(m)}-${pad2(lastDay)}`,
+  }
+}
+
 const withPeriodFilters = (requestUrl, { year, month, showAllMonths }) => {
   if (!requestUrl) return null
   try {
     const url = new URL(requestUrl)
-    // Billing invoices filter on period_start (Django lookups), not legacy year/month.
-    url.searchParams.delete('year')
-    url.searchParams.delete('month')
-    url.searchParams.set('period_start__year', String(year))
+    url.searchParams.delete('period_start__year')
+    url.searchParams.delete('period_start__month')
+    url.searchParams.set('year', String(year))
     if (!showAllMonths) {
-      url.searchParams.set('period_start__month', String(month))
+      url.searchParams.set('month', String(month))
     } else {
-      url.searchParams.delete('period_start__month')
+      url.searchParams.delete('month')
+    }
+    const range = periodRangeFor(year, month, showAllMonths)
+    if (range) {
+      url.searchParams.set('period_start__gte', range.gte)
+      url.searchParams.set('period_start__lte', range.lte)
+    } else {
+      url.searchParams.delete('period_start__gte')
+      url.searchParams.delete('period_start__lte')
     }
     return url.toString()
   } catch {
@@ -218,8 +288,8 @@ const STATUS_FILTER_OPTIONS = [
 ]
 
 const AMOUNT_ORDERING_OPTIONS = [
-  { value: '-total_invoice_amount', label: 'High to low' },
-  { value: 'total_invoice_amount', label: 'Low to high' },
+  { value: '-total_amount', label: 'High to low' },
+  { value: 'total_amount', label: 'Low to high' },
 ]
 
 const PATIENT_NAME_ORDERING_OPTIONS = [
@@ -280,27 +350,42 @@ const toDisplayText = (value) => {
     .join(', ')
 }
 
+const primaryPayment = (invoice) => {
+  const payments = Array.isArray(invoice?.payments) ? invoice.payments : []
+  return payments.find((p) => p && typeof p === 'object') || null
+}
+
 const mapInvoiceRow = (invoice, group = {}) => {
   const booking = invoice?.booking && typeof invoice.booking === 'object' ? invoice.booking : {}
+  const payment = primaryPayment(invoice)
   const patientObj = invoice?.patient && typeof invoice.patient === 'object' ? invoice.patient : null
   const patientId =
     group.patient_id ??
+    payment?.patient ??
     patientObj?.patient_id ??
     patientObj?.id ??
-    (typeof invoice.patient === 'number' || typeof invoice.patient === 'string' ? invoice.patient : null)
+    (typeof invoice.patient === 'number' || typeof invoice.patient === 'string' ? invoice.patient : null) ??
+    null
   const patientName =
     group.patient_name ||
+    payment?.patient_name ||
     patientObj?.name ||
     invoice.patient_name ||
+    null
+  const patientPhone =
+    payment?.patient_phone_number ||
+    invoice.patient_phone_number ||
+    group.patient_phone_number ||
     null
 
   return {
     ...invoice,
     user_id: group.user_id ?? invoice.user_id ?? invoice.user ?? null,
-    user_name: group.user_name ?? invoice.user_name ?? null,
+    user_name: patientPhone,
     patient_id: patientId,
     patient: patientId,
     patient_name: patientName,
+    patient_phone_number: patientPhone,
     group_total_invoice_amount: group.total_invoice_amount,
     group_total_paid: group.total_paid,
     group_total_balance: group.total_balance,
@@ -625,7 +710,7 @@ const Invoices = () => {
   const [showStatusFilterMenu, setShowStatusFilterMenu] = useState(false)
   const statusFilterRef = useRef(null)
   const [bookingTypeFilter, setBookingTypeFilter] = useState('')
-  const [listOrdering, setListOrdering] = useState('-total_invoice_amount')
+  const [listOrdering, setListOrdering] = useState('-total_amount')
   const [showAmountOrderingMenu, setShowAmountOrderingMenu] = useState(false)
   const amountOrderingRef = useRef(null)
   const [showPatientNameOrderingMenu, setShowPatientNameOrderingMenu] = useState(false)
@@ -647,9 +732,9 @@ const Invoices = () => {
   const [columnOrder, setColumnOrder] = useState([])
   const [columnVisibility, setColumnVisibility] = useState({})
   const [showColumnChooser, setShowColumnChooser] = useState(false)
+  const [columnSearchTerm, setColumnSearchTerm] = useState('')
   const [dragColId, setDragColId] = useState(null)
   const [generatingPdfInvoiceId, setGeneratingPdfInvoiceId] = useState(null)
-  const chooserRef = useRef(null)
   const totalCountRef = useRef(0)
 
   const baseUrl = String(import.meta.env.VITE_BASEURL_CARE || '').replace(/\/$/, '')
@@ -681,6 +766,7 @@ const Invoices = () => {
           showAllMonths,
         })
         const url = new URL(withPeriod)
+        if (!href) url.searchParams.set('page', '1')
         url.searchParams.set('page_size', String(size))
         return withListOrdering(
           applyInvoiceListFilters(url.toString(), {
@@ -781,17 +867,6 @@ const Invoices = () => {
   }, [baseUrl, invoiceYear, invoiceMonth, showAllMonths, pageSize, appliedSearch, statusFilter, bookingTypeFilter, listOrdering, buildInvoicesRequestUrl])
 
   useEffect(() => {
-    if (!showColumnChooser) return
-    const onDocClick = (event) => {
-      if (chooserRef.current && !chooserRef.current.contains(event.target)) {
-        setShowColumnChooser(false)
-      }
-    }
-    document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [showColumnChooser])
-
-  useEffect(() => {
     if (!showStatusFilterMenu) return
     const onDocClick = (event) => {
       if (statusFilterRef.current && !statusFilterRef.current.contains(event.target)) {
@@ -825,10 +900,19 @@ const Invoices = () => {
   }, [showPatientNameOrderingMenu])
 
   const visibleColumns = useMemo(() => {
-    const fromOrder = columnOrder.filter((id) => columnVisibility[id] !== false)
+    const fromOrder = columnOrder.filter(
+      (id) => !HIDDEN_COLUMN_KEYS.has(id) && columnVisibility[id] !== false
+    )
     if (fromOrder.length > 0) return fromOrder
     return buildInitialColumnOrder(collectKeysFromRecords(invoices))
   }, [columnOrder, columnVisibility, invoices])
+
+  const filteredChooserColumns = useMemo(() => {
+    const q = columnSearchTerm.trim().toLowerCase()
+    const cols = columnOrder.filter((id) => !HIDDEN_COLUMN_KEYS.has(id))
+    if (!q) return cols
+    return cols.filter((id) => formatColumnLabel(id).toLowerCase().includes(q))
+  }, [columnOrder, columnSearchTerm])
 
   const exportColumnIds = useMemo(() => {
     if (visibleColumns.length > 0) return visibleColumns
@@ -1013,7 +1097,7 @@ const Invoices = () => {
             onKeyDown={(e) => {
               if (e.key === 'Enter') applySearch()
             }}
-            placeholder="Search invoices (invoice number, patient, customer)"
+            placeholder="Search invoices (invoice number, patient, mobile)"
             className="w-full rounded border border-gray-300 bg-white py-1.5 pl-8 pr-2 text-xs text-gray-900 focus:border-blue-300 focus:outline-none focus:ring-1 focus:ring-blue-300"
           />
         </div>
@@ -1096,40 +1180,16 @@ const Invoices = () => {
             ) : null}
           </select>
         </label>
-        <div className="relative" ref={chooserRef}>
-          <button
-            type="button"
-            onClick={() => setShowColumnChooser((prev) => !prev)}
-            className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-50"
-          >
-            Column Chooser
-          </button>
-          {showColumnChooser ? (
-            <div className="absolute left-0 top-full z-20 mt-1 max-h-72 w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
-              <p className="mb-1 text-[11px] font-semibold uppercase text-slate-500">Columns</p>
-              <div className="space-y-1">
-                {columnOrder.map((colId) => (
-                  <label
-                    key={colId}
-                    className="flex items-center gap-2 rounded px-1 py-1 text-xs text-slate-700 hover:bg-slate-50"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={columnVisibility[colId] !== false}
-                      onChange={() =>
-                        setColumnVisibility((prev) => ({
-                          ...prev,
-                          [colId]: !(prev[colId] !== false),
-                        }))
-                      }
-                    />
-                    <span>{formatColumnLabel(colId)}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setColumnSearchTerm('')
+            setShowColumnChooser(true)
+          }}
+          className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-50"
+        >
+          Column Chooser
+        </button>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -1311,7 +1371,7 @@ const Invoices = () => {
                                   type="button"
                                   onClick={() => {
                                     if (isPatientNameOrdering(listOrdering)) {
-                                      setListOrdering('-total_invoice_amount')
+                                      setListOrdering('-total_amount')
                                     }
                                     setShowPatientNameOrderingMenu(false)
                                   }}
@@ -1525,8 +1585,85 @@ const Invoices = () => {
           </div>
         </>
       )}
+
+      {showColumnChooser ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm p-4"
+          onClick={() => setShowColumnChooser(false)}
+        >
+          <div
+            className="flex max-h-[80vh] w-full max-w-md flex-col rounded-lg bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="invoices-column-chooser-title"
+          >
+            <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3">
+              <h2 id="invoices-column-chooser-title" className="text-lg font-semibold text-gray-800">
+                Column Chooser
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowColumnChooser(false)}
+                className="rounded p-1 text-gray-500 hover:bg-gray-100"
+                aria-label="Close column chooser"
+              >
+                <FiX className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="border-b border-gray-200 px-5 py-3">
+              <input
+                type="text"
+                placeholder="Search columns..."
+                value={columnSearchTerm}
+                onChange={(e) => setColumnSearchTerm(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 py-3">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                Columns
+              </p>
+              <div className="space-y-0.5">
+                {filteredChooserColumns.map((colId) => (
+                  <label
+                    key={colId}
+                    className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={columnVisibility[colId] !== false}
+                      onChange={() =>
+                        setColumnVisibility((prev) => ({
+                          ...prev,
+                          [colId]: !(prev[colId] !== false),
+                        }))
+                      }
+                      className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="font-medium">{formatColumnLabel(colId)}</span>
+                  </label>
+                ))}
+                {filteredChooserColumns.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-gray-500">No columns found</p>
+                ) : null}
+              </div>
+            </div>
+            <div className="border-t border-gray-200 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setShowColumnChooser(false)}
+                className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
 
 export default Invoices
+

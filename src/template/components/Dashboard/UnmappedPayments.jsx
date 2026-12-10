@@ -2,6 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
 import { createPortal } from 'react-dom'
 import { FiChevronDown, FiChevronUp } from 'react-icons/fi'
+import {
+  bulkMapPayments,
+  fetchBillingInvoicesDropdown,
+  fetchBillingPatientsDropdown,
+  fetchUnmappedPayments,
+} from '../../api/billingPayments'
 import { hasOwnerPrivileges } from '../../utils/authRoles'
 
 const toNumber = (v) => {
@@ -26,13 +32,6 @@ const formatDateTimeCompact = (value) => {
 const formatAmountPlain = (amount) => {
   const n = toNumber(amount)
   return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-const formatDateOnlyCompact = (value) => {
-  if (!value) return ''
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 /** Linked invoice on the payment record (null / empty until mapped). */
@@ -267,7 +266,7 @@ const PAGE_SIZE_OPTIONS = [40, 60, 80, 100]
 const DEFAULT_PAGE_SIZE = PAGE_SIZE_OPTIONS[0]
 
 const buildUnmappedPaymentsQueryParams = (pageSize, monthFilter, yearFilter, searchTerm = '') => {
-  const params = { page_size: pageSize }
+  const params = { page: 1, page_size: pageSize }
   if (monthFilter) params.paid_date__month = monthFilter
   if (yearFilter) params.paid_date__year = yearFilter
   const trimmedSearch = String(searchTerm || '').trim()
@@ -425,23 +424,11 @@ const UnmappedPayments = () => {
     patientSearchRequestSeqRef.current = requestSeq
     setIsPatientDropdownLoading(true)
     try {
-      const response = await axios.get(`${baseUrl()}/booking/patients/patient_dropdown/`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: trimmedSearch ? { search: trimmedSearch } : undefined,
+      const mapped = await fetchBillingPatientsDropdown({
+        search: trimmedSearch,
         signal: controller.signal,
       })
-      // Ignore stale responses when user has already typed a newer query.
       if (requestSeq !== patientSearchRequestSeqRef.current) return
-      const raw = Array.isArray(response.data) ? response.data : []
-      const mapped = raw.map((pat, idx) => {
-        const pid = pat.id ?? pat.patient_id ?? `p_${idx}`
-        const name = pat.name || pat.full_name || pat.patient_name || `Patient #${pid}`
-        const uid = pat.user_id || pat.customer_id
-        return {
-          id: pid,
-          label: uid ? `${name} (Customer ID: ${uid})` : name,
-        }
-      })
       const normalizedQuery = trimmedSearch.toLowerCase()
       const filtered = normalizedQuery
         ? mapped.filter((opt) => {
@@ -450,7 +437,6 @@ const UnmappedPayments = () => {
             return label.includes(normalizedQuery) || idText.includes(normalizedQuery)
           })
         : mapped
-      // Keep list aligned with the latest value in the input.
       if (latestPatientQueryRef.current !== trimmedSearch) return
       setPatients(filtered)
     } catch (e) {
@@ -468,31 +454,16 @@ const UnmappedPayments = () => {
     const accessToken = localStorage.getItem('access_token')
     if (!accessToken) return
     const paymentKey = String(paymentId)
+    const selectedPatientId = String(patientId || '').trim()
+    if (!selectedPatientId) {
+      setInvoiceOptionsByPayment((prev) => ({ ...prev, [paymentKey]: [] }))
+      return
+    }
     setInvoiceLoadingPaymentId(paymentKey)
     try {
-      const params = {}
-      const trimmedSearch = String(search || '').trim()
-      const selectedPatientId = String(patientId || '').trim()
-      if (trimmedSearch) params.search = trimmedSearch
-      if (selectedPatientId) params.patient = selectedPatientId
-      const response = await axios.get(`${baseUrl()}/api/billing/invoices/dropdown/`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: Object.keys(params).length ? params : undefined,
-      })
-      const raw = Array.isArray(response.data) ? response.data : []
-      const mapped = raw.map((inv, idx) => {
-        const invoiceId = inv.id ?? inv.invoice_id ?? `inv_${idx}`
-        const invoiceNo = inv.invoice_number || `Invoice #${invoiceId}`
-        const patientName = inv.patient_name ? ` - ${inv.patient_name}` : ''
-        const start = formatDateOnlyCompact(inv.period_start)
-        const end = formatDateOnlyCompact(inv.period_end)
-        const period = start && end ? ` (${start} to ${end})` : ''
-        const hasTotalAmount = inv.total_amount != null && inv.total_amount !== ''
-        const totalAmount = hasTotalAmount ? ` | Total: ₹${formatAmountPlain(inv.total_amount)}` : ''
-        return {
-          id: invoiceId,
-          label: `${invoiceNo}${patientName}${period}${totalAmount}`,
-        }
+      const mapped = await fetchBillingInvoicesDropdown({
+        patient: selectedPatientId,
+        search: String(search || '').trim(),
       })
       const selectedInvoiceId = selectedInvoiceByPaymentRef.current[paymentKey]
       setInvoiceOptionsByPayment((prev) => {
@@ -605,26 +576,11 @@ const UnmappedPayments = () => {
     setIsLoadingPayments(true)
     setError('')
     try {
-      let url = requestUrl
-        ? normalizePageUrl(requestUrl)
-        : `${baseUrl()}/api/billing/payments/unmapped-payments/`
-      const config = { headers: { Authorization: `Bearer ${accessToken}` } }
-      const queryParams = params && typeof params === 'object' ? params : {}
-
-      if (Object.keys(queryParams).length > 0) {
-        try {
-          const urlObj = new URL(url)
-          Object.entries(queryParams).forEach(([key, value]) => {
-            if (value != null && value !== '') urlObj.searchParams.set(key, String(value))
-          })
-          url = urlObj.toString()
-        } catch {
-          config.params = queryParams
-        }
-      }
-
-      const response = await axios.get(url, config)
-      const payload = response?.data || {}
+      const payload =
+        (await fetchUnmappedPayments({
+          url: requestUrl ? normalizePageUrl(requestUrl) : undefined,
+          params: requestUrl ? undefined : params && typeof params === 'object' ? params : undefined,
+        })) || {}
       const list = Array.isArray(payload?.results) ? payload.results : []
       const mapped = list.map(mapUnmappedPaymentRow)
       setPayments(mapped)
@@ -882,9 +838,7 @@ const UnmappedPayments = () => {
         throw new Error('Authorization token missing. Please log in again.')
       }
 
-      await axios.patch(`${baseUrl()}/api/billing/payments/bulk-map-payments/`, mappings, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      })
+      await bulkMapPayments(mappings)
 
       setSelectedPaymentIds(new Set())
       setSelectedPatientByPayment((prev) => {

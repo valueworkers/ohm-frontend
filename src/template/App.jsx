@@ -23,7 +23,6 @@ const About = lazy(() => import('./pages/About'))
 const Media = lazy(() => import('./pages/Media'))
 const Terms = lazy(() => import('./pages/Terms'))
 const Privacy = lazy(() => import('./pages/Privacy'))
-const AccountHub = lazy(() => import('./pages/AccountHub'))
 const AccessHub = lazy(() => import('./pages/AccessHub'))
 
 function buildDefaultSeo(brandName) {
@@ -198,7 +197,8 @@ const guessIconType = (href) => {
 
 function SeoManager() {
   const { pathname } = useLocation()
-  const { name: brandName, logo: brandLogo } = useTenant()
+  const { name: brandName, logo: tenantLogo } = useTenant()
+  const brandLogo = tenantLogo || '/vaishnavi-medicare-logo.jpg'
   const seoConfig = useMemo(() => buildSeoConfig(brandName), [brandName])
   const defaultSeo = useMemo(() => buildDefaultSeo(brandName), [brandName])
 
@@ -206,7 +206,7 @@ function SeoManager() {
     const routeSeo = seoConfig[pathname] || defaultSeo
     const origin = window.location.origin
     const canonical = `${origin}${pathname}`
-    const ogImage = brandLogo || ''
+    const ogImage = brandLogo.startsWith('http') ? brandLogo : `${origin}${brandLogo}`
     const robots = routeSeo.index ? 'index, follow' : 'noindex, nofollow'
 
     document.title = routeSeo.title
@@ -229,8 +229,8 @@ function SeoManager() {
 
     upsertLink({ rel: 'canonical', href: canonical })
 
-    const faviconHref = brandLogo || '/favicon.svg'
-    const touchIconHref = brandLogo || '/ohm-logo.png'
+    const faviconHref = brandLogo
+    const touchIconHref = brandLogo
     upsertLink({
       rel: 'icon',
       href: faviconHref,
@@ -315,10 +315,10 @@ function App() {
               <Route path="/pay" element={<Payment />} />
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Login />} />
-              <Route path="/account" element={<AccountHub />} />
+              <Route path="/account" element={<Navigate to="/customize-profile" replace />} />
               <Route path="/access" element={<AccessHub />} />
-              <Route path="/profile" element={<Navigate to="/account" replace />} />
-              <Route path="/my-tenants" element={<Navigate to="/account?tab=tenants" replace />} />
+              <Route path="/profile" element={<Navigate to="/customize-profile" replace />} />
+              <Route path="/my-tenants" element={<Navigate to="/customize-profile" replace />} />
               <Route path="/co-owners" element={<Navigate to="/access?tab=co-owners" replace />} />
               <Route path="/roles" element={<Navigate to="/access" replace />} />
               <Route path="/role-assignments" element={<Navigate to="/access?tab=assignments" replace />} />

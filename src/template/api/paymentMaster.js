@@ -153,3 +153,55 @@ export const fetchPaymentModeAnalytics = async (tenantSlug, params = {}) => {
   })
   return data
 }
+
+/** Payment Master Details — only UNPAID / PARTIALLY_PAID */
+export const ANALYTICS_INVOICE_STATUSES = Object.freeze(['PARTIALLY_PAID', 'UNPAID'])
+
+export const normalizeAnalyticsInvoiceStatus = (status) => {
+  const u = String(status || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '_')
+  return ANALYTICS_INVOICE_STATUSES.includes(u) ? u : 'PARTIALLY_PAID'
+}
+
+/**
+ * GET /api/analytics/invoices/
+ * status, page, page_size, ordering, year, month?, year_type?, booking type?, patient?
+ */
+export const fetchAnalyticsInvoices = async (
+  tenantSlug,
+  {
+    status = 'PARTIALLY_PAID',
+    page = 1,
+    pageSize = 20,
+    ordering = '-issue_date',
+    year,
+    month,
+    yearType = 'CY',
+    bookingType = '',
+    patient = '',
+    signal,
+  } = {},
+) => {
+  const params = cleanParams({
+    status: normalizeAnalyticsInvoiceStatus(status),
+    page,
+    page_size: pageSize,
+    ordering,
+    year,
+    month,
+    year_type: yearType,
+    patient,
+    secondary_order__primary_order__booking_type: String(bookingType || '')
+      .trim()
+      .toUpperCase(),
+  })
+
+  const { data } = await api.get('api/analytics/invoices/', {
+    ...tenantOpts(tenantSlug),
+    params,
+    signal,
+  })
+  return data
+}

@@ -6,23 +6,24 @@ const fieldClass =
   'w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 focus:outline-none focus:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-60';
 const labelClass = 'block text-xs font-semibold text-gray-700 mb-1';
 
+/** Mon=0 … Sun=6 (API weekend example: [5, 6]) */
 const WEEKDAY_OPTIONS = [
-  { value: 0, label: 'Sunday' },
-  { value: 1, label: 'Monday' },
-  { value: 2, label: 'Tuesday' },
-  { value: 3, label: 'Wednesday' },
-  { value: 4, label: 'Thursday' },
-  { value: 5, label: 'Friday' },
-  { value: 6, label: 'Saturday' },
+  { value: 0, label: 'Monday' },
+  { value: 1, label: 'Tuesday' },
+  { value: 2, label: 'Wednesday' },
+  { value: 3, label: 'Thursday' },
+  { value: 4, label: 'Friday' },
+  { value: 5, label: 'Saturday' },
+  { value: 6, label: 'Sunday' },
 ];
 
 const emptyShiftForm = () => ({
   name: '',
-  startTime: '08:00',
+  startTime: '09:00',
   endTime: '17:00',
   isOvernight: false,
   graceMinutes: '0',
-  weeklyOffDays: [6],
+  weeklyOffDays: [5, 6],
   isActive: true,
 });
 
@@ -150,8 +151,9 @@ const EmployeeShiftsPanel = ({ onBack, onAlert }) => {
     setListError('');
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      const response = await axios.get(`${baseUrl}/accounts/shifts/`, {
+      const response = await axios.get(`${baseUrl}/api/auth/shifts/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
+        params: { page: 1, page_size: 100 },
       });
       setShifts(extractList(response.data));
     } catch (error) {
@@ -193,15 +195,38 @@ const EmployeeShiftsPanel = ({ onBack, onAlert }) => {
     setShowForm(true);
   };
 
-  const openEditForm = (shift) => {
+  const openEditForm = async (shift) => {
     if (shift?.id == null) {
       onAlert?.('Shift id is missing. Cannot edit.', 'warning');
       return;
     }
+
+    const accessToken = localStorage.getItem('access_token');
+    if (!accessToken) {
+      onAlert?.('Authorization token missing. Please log in again.', 'error');
+      return;
+    }
+
     setEditingShiftId(shift.id);
     setForm(shiftToForm(shift));
     setFormError('');
     setShowForm(true);
+
+    try {
+      const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
+      const response = await axios.get(`${baseUrl}/api/auth/shifts/${shift.id}/`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const detail = response.data?.data || response.data;
+      if (detail && typeof detail === 'object') {
+        setForm(shiftToForm(detail));
+      }
+    } catch (error) {
+      onAlert?.(
+        `Warning: ${extractErrorMessage(error, 'Could not load latest shift details.')}`,
+        'warning'
+      );
+    }
   };
 
   const handleSubmitShift = async (e) => {
@@ -228,12 +253,12 @@ const EmployeeShiftsPanel = ({ onBack, onAlert }) => {
       };
 
       if (isEditing) {
-        await axios.patch(`${baseUrl}/accounts/shifts/${editingShiftId}/`, built.payload, {
+        await axios.patch(`${baseUrl}/api/auth/shifts/${editingShiftId}/`, built.payload, {
           headers,
         });
         onAlert?.('Shift updated successfully.', 'success');
       } else {
-        await axios.post(`${baseUrl}/accounts/shifts/`, built.payload, { headers });
+        await axios.post(`${baseUrl}/api/auth/shifts/`, built.payload, { headers });
         onAlert?.('Shift created successfully.', 'success');
       }
 
@@ -283,7 +308,7 @@ const EmployeeShiftsPanel = ({ onBack, onAlert }) => {
     setDeleteConfirm((prev) => ({ ...prev, loading: true }));
     try {
       const baseUrl = `${import.meta.env.VITE_BASEURL_CARE}`.replace(/\/$/, '');
-      await axios.delete(`${baseUrl}/accounts/shifts/${deleteConfirm.id}/`, {
+      await axios.delete(`${baseUrl}/api/auth/shifts/${deleteConfirm.id}/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
 

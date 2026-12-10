@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FiCamera, FiUser, FiMail, FiPhone, FiMapPin, FiSave, FiEye, FiEyeOff } from 'react-icons/fi'
 import axios from 'axios'
+import { getMyProfile, updateMyProfile } from '../api/profileApi'
+import { compressFileForUpload } from '../utils/compressUploadFiles'
 
 const CustomizeProfile = () => {
   const navigate = useNavigate()
   const [avatarUrl, setAvatarUrl] = useState('https://ui-avatars.com/api/?name=Vaishnavi Medicare+User&background=14b8a6&color=fff')
   const [selectedAvatarFile, setSelectedAvatarFile] = useState(null)
+  const [isCompressingAvatar, setIsCompressingAvatar] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [status, setStatus] = useState({ type: '', message: '' })
   const [changePasswordStatus, setChangePasswordStatus] = useState({ type: '', message: '' })
@@ -36,34 +39,19 @@ const CustomizeProfile = () => {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        const access = localStorage.getItem('access_token')
-        if (!access) return
+        if (!localStorage.getItem('access_token')) return
 
-        const response = await axios.get(`${import.meta.env.VITE_BASEURL_CARE}/api/auth/profile/`, {
-          headers: { Authorization: `Bearer ${access}` },
-        })
-
-        const user = response.data?.user || response.data || {}
-        const fullName = [user.first_name, user.middle_name, user.last_name].filter(Boolean).join(' ')
-
+        const profile = await getMyProfile()
         setForm({
-          fullName: fullName || '',
-          email: user.email || '',
-          phone: user.mobile_number || '',
-          address: user.address || '',
-          instagram: response.data?.instagram || '',
-          twitter: response.data?.twitter || '',
-          linkedin: response.data?.linkedin || '',
+          fullName: profile.full_name || '',
+          email: profile.email || '',
+          phone: profile.mobile_number || profile.phone || '',
+          address: profile.address || '',
+          instagram: profile.instagram || '',
+          twitter: profile.twitter || '',
+          linkedin: profile.linkedin || '',
         })
-
-        const avatarCandidate =
-          response.data?.profile_pic ||
-          user.profile_pic ||
-          response.data?.avatar ||
-          user.avatar ||
-          response.data?.profile_picture ||
-          user.profile_picture
-        if (avatarCandidate) setAvatarUrl(avatarCandidate)
+        if (profile.profile_pic) setAvatarUrl(profile.profile_pic)
       } catch (error) {
         console.error('Error loading profile:', error)
       }
@@ -71,97 +59,64 @@ const CustomizeProfile = () => {
     fetchProfile()
   }, [])
 
-  const parseNameParts = (fullName = '') => {
-    const parts = fullName.trim().split(/\s+/).filter(Boolean)
-    if (parts.length === 0) return { firstName: '', middleName: '', lastName: '' }
-    if (parts.length === 1) return { firstName: parts[0], middleName: '', lastName: '' }
-    if (parts.length === 2) return { firstName: parts[0], middleName: '', lastName: parts[1] }
-    return {
-      firstName: parts[0],
-      middleName: parts.slice(1, -1).join(' '),
-      lastName: parts[parts.length - 1],
-    }
-  }
-
   const handleSave = async () => {
-    const access = localStorage.getItem('access_token')
-    if (!access) {
+    if (!localStorage.getItem('access_token')) {
       setStatus({ type: 'error', message: 'Please log in to update your profile.' })
       return
-    }
-
-    const { firstName, middleName, lastName } = parseNameParts(form.fullName)
-
-    const payload = {
-      first_name: firstName,
-      middle_name: middleName,
-      last_name: lastName,
-      email: form.email,
-      mobile_number: form.phone,
-      address: form.address,
-      instagram: form.instagram,
-      twitter: form.twitter,
-      linkedin: form.linkedin,
-    }
-
-    if (avatarUrl && !avatarUrl.startsWith('https://ui-avatars.com') && !avatarUrl.startsWith('blob:')) {
-      payload.avatar = avatarUrl
     }
 
     try {
       setIsSaving(true)
       setStatus({ type: '', message: '' })
-      const requestBody = selectedAvatarFile
-        ? (() => {
-            const formData = new FormData()
-            formData.append('first_name', payload.first_name || '')
-            formData.append('middle_name', payload.middle_name || '')
-            formData.append('last_name', payload.last_name || '')
-            formData.append('email', payload.email || '')
-            formData.append('mobile_number', payload.mobile_number || '')
-            formData.append('address', payload.address || '')
-            formData.append('instagram', payload.instagram || '')
-            formData.append('twitter', payload.twitter || '')
-            formData.append('linkedin', payload.linkedin || '')
-            formData.append('profile_pic', selectedAvatarFile)
-            return formData
-          })()
-        : payload
 
-      const response = await axios.put(`${import.meta.env.VITE_BASEURL_CARE}/api/auth/profile/`, requestBody, {
-        headers: { Authorization: `Bearer ${access}` },
+      const updated = await updateMyProfile({
+        full_name: form.fullName,
+        email: form.email,
+        phone: form.phone,
+        address: form.address,
+        instagram: form.instagram,
+        twitter: form.twitter,
+        linkedin: form.linkedin,
+        profilePicFile: selectedAvatarFile || undefined,
       })
-      
-      // Update authUser in localStorage with the updated profile data
-      const updatedUser = response.data?.user || response.data || {}
+
       const currentAuthUser = JSON.parse(localStorage.getItem('authUser') || '{}')
-      
-      // Merge updated fields with existing authUser data
       const updatedAuthUser = {
         ...currentAuthUser,
-        first_name: updatedUser.first_name || currentAuthUser.first_name,
-        middle_name: updatedUser.middle_name || currentAuthUser.middle_name,
-        last_name: updatedUser.last_name || currentAuthUser.last_name,
-        email: updatedUser.email || currentAuthUser.email,
-        mobile_number: updatedUser.mobile_number || currentAuthUser.mobile_number,
-        address: updatedUser.address || currentAuthUser.address,
-        profile_pic: updatedUser.profile_pic || response.data?.profile_pic || currentAuthUser.profile_pic,
-        avatar: updatedUser.avatar || response.data?.avatar || currentAuthUser.avatar,
-        profile_picture: updatedUser.profile_picture || response.data?.profile_picture || currentAuthUser.profile_picture,
+        ...(updated.raw || {}),
+        first_name: updated.first_name || currentAuthUser.first_name,
+        middle_name: updated.middle_name || currentAuthUser.middle_name,
+        last_name: updated.last_name || currentAuthUser.last_name,
+        email: updated.email || currentAuthUser.email,
+        mobile_number: updated.mobile_number || currentAuthUser.mobile_number,
+        address: updated.address || currentAuthUser.address,
+        profile_pic: updated.profile_pic || currentAuthUser.profile_pic,
+        avatar: updated.profile_pic || currentAuthUser.avatar,
+        profile_picture: updated.profile_pic || currentAuthUser.profile_picture,
       }
-      
+
       localStorage.setItem('authUser', JSON.stringify(updatedAuthUser))
-      
-      // Dispatch event to notify NavBar and other components
       window.dispatchEvent(new Event('auth-changed'))
       setSelectedAvatarFile(null)
-      
+      if (updated.profile_pic) setAvatarUrl(updated.profile_pic)
+      setForm((prev) => ({
+        ...prev,
+        fullName: updated.full_name || prev.fullName,
+        email: updated.email || prev.email,
+        phone: updated.mobile_number || updated.phone || prev.phone,
+        address: updated.address || prev.address,
+        instagram: updated.instagram || prev.instagram,
+        twitter: updated.twitter || prev.twitter,
+        linkedin: updated.linkedin || prev.linkedin,
+      }))
+
       setStatus({ type: 'success', message: 'Profile updated successfully.' })
     } catch (error) {
       console.error('Error saving profile:', error)
       const message =
-        error.response?.data?.message ||
-        error.response?.data?.detail ||
+        error?.response?.data?.message ||
+        error?.response?.data?.detail ||
+        error?.message ||
         'Unable to save your profile. Please try again.'
       setStatus({ type: 'error', message })
     } finally {
@@ -243,17 +198,54 @@ const CustomizeProfile = () => {
             <div className="sm:w-1/3">
               <div className="relative w-36 h-36 rounded-full overflow-hidden mx-auto sm:mx-0 shadow-inner border border-slate-100">
                 <img src={avatarUrl} alt="avatar" className="w-full h-full object-cover" />
-                <label className="absolute bottom-2 right-2 bg-teal-600 text-white rounded-full p-2 cursor-pointer shadow-lg">
+                <label
+                  className={`absolute bottom-2 right-2 rounded-full p-2 shadow-lg ${
+                    isCompressingAvatar
+                      ? 'cursor-wait bg-teal-500 text-white opacity-80'
+                      : 'cursor-pointer bg-teal-600 text-white'
+                  }`}
+                  title={isCompressingAvatar ? 'Compressing photo...' : 'Change photo'}
+                >
                   <FiCamera />
                   <input
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    onChange={(e) => {
+                    disabled={isCompressingAvatar || isSaving}
+                    onChange={async (e) => {
                       const file = e.target.files?.[0]
-                      if (file) {
+                      e.target.value = ''
+                      if (!file) return
+
+                      setIsCompressingAvatar(true)
+                      setStatus({ type: '', message: '' })
+                      try {
+                        const result = await compressFileForUpload(file, {
+                          maxDimension: 1024,
+                        })
+                        const nextFile = result?.file || file
+                        setSelectedAvatarFile(nextFile)
+                        setAvatarUrl((prev) => {
+                          if (typeof prev === 'string' && prev.startsWith('blob:')) {
+                            URL.revokeObjectURL(prev)
+                          }
+                          return URL.createObjectURL(nextFile)
+                        })
+                      } catch (error) {
+                        console.error('Error compressing profile photo:', error)
                         setSelectedAvatarFile(file)
-                        setAvatarUrl(URL.createObjectURL(file))
+                        setAvatarUrl((prev) => {
+                          if (typeof prev === 'string' && prev.startsWith('blob:')) {
+                            URL.revokeObjectURL(prev)
+                          }
+                          return URL.createObjectURL(file)
+                        })
+                        setStatus({
+                          type: 'error',
+                          message: 'Photo compression failed; original image will be used.',
+                        })
+                      } finally {
+                        setIsCompressingAvatar(false)
                       }
                     }}
                   />
@@ -352,7 +344,7 @@ const CustomizeProfile = () => {
             )}
             <button
               onClick={handleSave}
-              disabled={isSaving}
+              disabled={isSaving || isCompressingAvatar}
               className="px-5 py-3 rounded-full bg-teal-600 text-white font-semibold hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-2 justify-center"
             >
               <FiSave className="w-4 h-4" />

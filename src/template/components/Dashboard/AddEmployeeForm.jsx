@@ -89,7 +89,7 @@ const AddEmployeeForm = ({
     setIsLoadingShifts(true);
     setShiftsError('');
     try {
-      const response = await axios.get(`${careBaseUrl()}/api/shifts/`, {
+      const response = await axios.get(`${careBaseUrl()}/api/auth/shifts/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       setShiftOptions(extractShiftList(response.data));

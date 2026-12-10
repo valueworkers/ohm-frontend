@@ -23,6 +23,7 @@ import axios from 'axios';
 import * as XLSX from 'xlsx';
 import PatientSearchDropdown from './PatientSearchDropdown';
 import MonthlyPayments from './MonthlyPayments';
+import { createUnmappedPayment } from '../../api/billingPayments';
 import { hasOwnerPrivileges } from '../../utils/authRoles';
 
 const parseInvoiceMoney = (value) => {
@@ -693,22 +694,62 @@ const CustomerPayment = () => {
       setTotalPages(response.data?.total_pages || 1);
 
       // Billing API may return:
-      // 1) Flat invoices: results[] = { id, invoice_number, patient, patient_name, ... }
+      // 1) Flat invoices: results[] = { id, invoice_number, payments:[{patient, patient_name, patient_phone_number}] }
       // 2) Legacy grouped: results[] = { patient_id, patient_name, invoices[] }
       const resultsData = response.data?.results || response.data?.result || [];
+      const pickPrimaryPayment = (invoice) => {
+        const payments = Array.isArray(invoice?.payments)
+          ? invoice.payments
+          : Array.isArray(invoice?.payment_details)
+            ? invoice.payment_details
+            : [];
+        return payments.find((p) => p && typeof p === 'object') || null;
+      };
+      const resolvePatientFields = (invoice, group = {}) => {
+        const payment = pickPrimaryPayment(invoice);
+        const patientObj =
+          invoice?.patient && typeof invoice.patient === 'object' ? invoice.patient : null;
+        const patientId =
+          group.patient_id ??
+          invoice?.patient_id ??
+          payment?.patient ??
+          patientObj?.patient_id ??
+          patientObj?.id ??
+          (typeof invoice?.patient === 'number' || typeof invoice?.patient === 'string'
+            ? invoice.patient
+            : null) ??
+          null;
+        const patientName =
+          group.patient_name ||
+          invoice?.patient_name ||
+          payment?.patient_name ||
+          patientObj?.name ||
+          null;
+        const patientPhone =
+          group.patient_phone ||
+          invoice?.patient_phone ||
+          invoice?.patient_phone_number ||
+          payment?.patient_phone_number ||
+          patientObj?.phone ||
+          patientObj?.mobile ||
+          '';
+        return { patientId, patientName, patientPhone };
+      };
       const allInvoices = [];
       resultsData.forEach((result) => {
         if (!result || typeof result !== 'object') return;
         if (Array.isArray(result.invoices)) {
           result.invoices.forEach((invoice) => {
+            const { patientId, patientName, patientPhone } = resolvePatientFields(invoice, result);
             allInvoices.push({
               ...invoice,
               user_id: result.user_id,
               user_name: result.user_name,
-              patient_id: result.patient_id,
-              patient_name: result.patient_name,
+              patient_id: patientId,
+              patient_name: patientName,
               patient_registration_date: result.patient_registration_date,
-              patient_phone: result.patient_phone,
+              patient_phone: patientPhone,
+              patient_phone_number: patientPhone,
               total_invoice_amount: result.total_invoice_amount,
               total_paid: result.total_paid,
               total_balance: result.total_balance,
@@ -717,22 +758,16 @@ const CustomerPayment = () => {
           return;
         }
         if (result.invoice_number != null || result.id != null) {
-          const patientObj =
-            result.patient && typeof result.patient === 'object' ? result.patient : null;
+          const { patientId, patientName, patientPhone } = resolvePatientFields(result);
           allInvoices.push({
             ...result,
             user_id: result.user_id ?? result.user ?? null,
             user_name: result.user_name || null,
-            patient_id:
-              result.patient_id ??
-              patientObj?.patient_id ??
-              patientObj?.id ??
-              (typeof result.patient === 'number' || typeof result.patient === 'string'
-                ? result.patient
-                : null),
-            patient_name: result.patient_name || patientObj?.name || null,
+            patient_id: patientId,
+            patient_name: patientName,
             patient_registration_date: result.patient_registration_date || null,
-            patient_phone: result.patient_phone || patientObj?.phone || patientObj?.mobile || '',
+            patient_phone: patientPhone,
+            patient_phone_number: patientPhone,
             total_invoice_amount: result.total_invoice_amount ?? result.total_amount,
             total_paid: result.total_paid ?? result.paid_amount,
             total_balance: result.total_balance ?? result.remaining_amount,
@@ -753,6 +788,7 @@ const CustomerPayment = () => {
         // Get payment details from invoice (updated field: payments)
         const paymentDetails = invoice.payments || invoice.payment_details || [];
         const lastPayment = paymentDetails.length > 0 ? paymentDetails[paymentDetails.length - 1] : null;
+        const { patientId, patientName, patientPhone } = resolvePatientFields(invoice);
         
         const invoicePk = invoice.id ?? invoice.invoice_number ?? index;
         return {
@@ -761,9 +797,14 @@ const CustomerPayment = () => {
           invoiceNumber: invoice.invoice_number,
           invoiceDate: invoice.issued_date || invoice.created_at || invoice.period_start,
           timestamp: invoice.issued_date || invoice.created_at || invoice.period_start,
-          patientId: invoice.patient_id,
-          patientName: invoice.patient_name || `Patient #${invoice.patient_id}`,
-          patientPhone: invoice.patient_phone || '',
+          patientId: patientId ?? invoice.patient_id,
+          patientName:
+            patientName ||
+            invoice.patient_name ||
+            (patientId != null || invoice.patient_id != null
+              ? `Patient #${patientId ?? invoice.patient_id}`
+              : 'Patient'),
+          patientPhone: patientPhone || invoice.patient_phone || invoice.patient_phone_number || '',
           onboardedDate: invoice.patient_registration_date || null,
           userId: invoice.user_id,
           userName: invoice.user_name || (invoice.user_id != null ? `User #${invoice.user_id}` : '—'),
@@ -880,17 +921,66 @@ const CustomerPayment = () => {
       });
 
       const resultsData = response.data?.results || [];
+      const pickPrimaryPayment = (invoice) => {
+        const payments = Array.isArray(invoice?.payments)
+          ? invoice.payments
+          : Array.isArray(invoice?.payment_details)
+            ? invoice.payment_details
+            : [];
+        return payments.find((p) => p && typeof p === 'object') || null;
+      };
+      const resolvePatientFields = (invoice, group = {}) => {
+        const payment = pickPrimaryPayment(invoice);
+        const patientObj =
+          invoice?.patient && typeof invoice.patient === 'object' ? invoice.patient : null;
+        const patientId =
+          group.patient_id ??
+          invoice?.patient_id ??
+          payment?.patient ??
+          patientObj?.patient_id ??
+          patientObj?.id ??
+          (typeof invoice?.patient === 'number' || typeof invoice?.patient === 'string'
+            ? invoice.patient
+            : null) ??
+          null;
+        const patientName =
+          group.patient_name ||
+          invoice?.patient_name ||
+          payment?.patient_name ||
+          patientObj?.name ||
+          null;
+        const patientPhone =
+          group.patient_phone ||
+          invoice?.patient_phone ||
+          invoice?.patient_phone_number ||
+          payment?.patient_phone_number ||
+          '';
+        return { patientId, patientName, patientPhone };
+      };
       const allInvoices = [];
-      resultsData.forEach(result => {
-        if (result.invoices && Array.isArray(result.invoices)) {
-          result.invoices.forEach(invoice => {
+      resultsData.forEach((result) => {
+        if (!result || typeof result !== 'object') return;
+        if (Array.isArray(result.invoices)) {
+          result.invoices.forEach((invoice) => {
+            const { patientId, patientName, patientPhone } = resolvePatientFields(invoice, result);
             allInvoices.push({
               ...invoice,
               user_id: result.user_id,
               user_name: result.user_name,
-              patient_id: result.patient_id,
-              patient_name: result.patient_name,
+              patient_id: patientId,
+              patient_name: patientName,
+              patient_phone: patientPhone,
             });
+          });
+          return;
+        }
+        if (result.invoice_number != null || result.id != null) {
+          const { patientId, patientName, patientPhone } = resolvePatientFields(result);
+          allInvoices.push({
+            ...result,
+            patient_id: patientId,
+            patient_name: patientName,
+            patient_phone: patientPhone,
           });
         }
       });
@@ -902,12 +992,14 @@ const CustomerPayment = () => {
           const paid = parseFloat(invoice.paid_amount || invoice.paid || 0);
           const balance = parseFloat(invoice.remaining_amount || invoice.balance || 0);
           const invoiceAmount = parseFloat(invoice.total_amount || invoice.invoice_amount || 0);
+          const { patientId, patientName, patientPhone } = resolvePatientFields(invoice);
           return {
             id: `invoice_${invoice.invoice_number}_${index}`,
             invoiceNumber: invoice.invoice_number,
             invoiceDate: invoice.issued_date,
-            patientId: invoice.patient_id,
-            patientName: invoice.patient_name,
+            patientId: patientId ?? invoice.patient_id,
+            patientName: patientName || invoice.patient_name,
+            patientPhone: patientPhone || invoice.patient_phone || '',
             userId: invoice.user_id,
             userName: invoice.user_name,
             totalAmount: invoiceAmount,
@@ -1143,26 +1235,14 @@ const CustomerPayment = () => {
     setIsSubmittingPayment(true);
     setError('');
     try {
-      const payload = {
+      await createUnmappedPayment({
         amount,
         method: payForm.method,
         paid_date,
         is_verified: true,
         reference: payForm.reference?.trim() || '',
-      };
-      if (patientId != null && patientId !== '') {
-        payload.patient_id = Number(patientId);
-      }
-      await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/create-unmapped/`,
-        payload,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        },
-      );
+        patient_id: patientId != null && patientId !== '' ? Number(patientId) : undefined,
+      });
       closeAddPaymentModal();
       await loadPayments(null, searchQuery, false, selectedMonth, selectedInvoiceStatus);
       loadSummary();
@@ -2346,7 +2426,7 @@ const CustomerPayment = () => {
                   type="button"
                   onClick={openAddPaymentModal}
                   className="flex w-full items-center justify-center gap-1 px-2 py-1.5 text-xs font-semibold bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
-                  title="Record a payment against an invoice"
+                  title="Record an unmapped payment (map later in Analytics)"
                 >
                   <FiPlus className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Add Payment</span>

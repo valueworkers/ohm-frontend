@@ -5,11 +5,16 @@ import { FiMapPin, FiClock, FiStar, FiHeart, FiShare2, FiPhone, FiMail, FiUser, 
 import axios from 'axios'
 import AlertModal from '../components/AlertModal'
 import { createPatientDocument } from '../api/ermPatientRecordsApi'
-import { fetchServicesDropdown } from '../api/catalog'
+import {
+  createBillingBooking,
+  fetchPackagesByBelongsTo,
+  fetchPatientAvailability,
+  fetchPublicServiceDropdown,
+  submitUpfrontPayment,
+} from '../api/bookingApi'
 import { compressFileForUpload } from '../utils/compressUploadFiles'
 import { getMonthlyBlockDateStrings } from '../utils/monthlyBookingDates'
 import { hasOwnerPrivileges, isCareStaffUser } from '../utils/authRoles'
-import { resolveCurrentTenantSlug } from '../../utils/tenantHeader'
 
 const toNum = (v) => {
   const n = Number(v ?? 0)
@@ -591,9 +596,7 @@ const SeniorCare = () => {
       setIsLoadingServiceDropdown(true)
       setServiceDropdownError('')
       try {
-        const list = await fetchServicesDropdown(resolveCurrentTenantSlug(), {
-          serviceType,
-        })
+        const list = await fetchPublicServiceDropdown(serviceType)
         setServiceDropdownOptions(list)
       } catch (error) {
         setServiceDropdownOptions([])
@@ -614,20 +617,11 @@ const SeniorCare = () => {
       setIsLoadingPackages(true)
       setPackagesError('')
       try {
-        const accessToken = localStorage.getItem('access_token')
-        const base = String(import.meta.env.VITE_BASEURL_CARE || '').replace(/\/$/, '')
-        const response = await axios.get(
-          `${base}/booking/packages/by_belongs_to/`,
-          {
-            params: {
-              id: selectedServiceOption.id,
-              entity: 'service',
-            },
-            headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-          }
-        )
-        const payload = response.data
-        const items = Array.isArray(payload) ? payload : (payload?.results ?? [])
+        const items = await fetchPackagesByBelongsTo({
+          entity: 'service',
+          id: selectedServiceOption.id,
+          packageType: 'CLIENT_SIDE',
+        })
         const normalized = items.map((pkg) => {
           const amount = toNum(pkg.price)
           const period = String(pkg.period || 'DAILY').toUpperCase()
@@ -694,18 +688,12 @@ const SeniorCare = () => {
     setIsLoadingServiceAvailability(true)
     setServiceAvailabilityError('')
     try {
-      const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/availability/`,
-        {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          params: {
-            patient_id: patientId,
-            month: currentMonth.getMonth() + 1,
-            year: currentMonth.getFullYear(),
-          },
-        }
-      )
-      setServiceAvailability(response?.data || null)
+      const data = await fetchPatientAvailability({
+        patientId,
+        month: currentMonth.getMonth() + 1,
+        year: currentMonth.getFullYear(),
+      })
+      setServiceAvailability(data || null)
     } catch (error) {
       setServiceAvailability(null)
       const msg =
@@ -1972,11 +1960,9 @@ const SeniorCare = () => {
       setClientAddressMode('DEFAULT')
       setClientName((activeRegistration?.fullName || '').trim())
       setClientAddress('')
-      // GET /api/catalog/services/dropdown/?service_type=CLIENT_SIDE
+      // GET /api/catalog/public-services/service_dropdown/?service_type=CLIENT_SIDE
       setIsLoadingServiceDropdown(true)
-      fetchServicesDropdown(resolveCurrentTenantSlug(), {
-        serviceType: 'CLIENT_SIDE',
-      })
+      fetchPublicServiceDropdown('CLIENT_SIDE')
         .then((list) => setServiceDropdownOptions(list))
         .catch(() => {
           setServiceDropdownOptions([])
@@ -2516,22 +2502,13 @@ const SeniorCare = () => {
     setIsSubmittingUpfrontPayment(true)
     setUpfrontPaymentError('')
     try {
-      await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/upfront-payment/`,
-        {
-          primary_order_id: Number(upfrontPaymentOrderId),
-          amount: amount.toFixed(2),
-          method: upfrontPaymentForm.method,
-          reference: String(upfrontPaymentForm.reference || 'upfront-payment').trim() || 'upfront-payment',
-          paid_date: upfrontPaymentForm.paidDate,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      )
+      await submitUpfrontPayment({
+        primary_order_id: upfrontPaymentOrderId,
+        amount,
+        method: upfrontPaymentForm.method,
+        reference: upfrontPaymentForm.reference,
+        paid_date: upfrontPaymentForm.paidDate,
+      })
       setShowUpfrontPaymentModal(false)
       setUpfrontPaymentOrderId(null)
       showAlert('Booking and upfront payment recorded successfully.', 'success')
@@ -2679,19 +2656,8 @@ const SeniorCare = () => {
     setIsLoadingAPI(true)
     setLoadingMessage('Creating booking...')
     let createdBooking = null
-    let response = null
     try {
-      response = await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/`,
-        payload,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      )
-      createdBooking = response.data
+      createdBooking = await createBillingBooking(payload)
     } catch (error) {
       const errorMessage =
         error.response?.data?.message ||
@@ -2708,7 +2674,7 @@ const SeniorCare = () => {
     setLoadingMessage('')
 
     const successMessage =
-      response?.data?.message ?? createdBooking?.message ?? 'Booking created successfully.'
+      createdBooking?.message ?? 'Booking created successfully.'
 
     if (isUpfrontPaymentSelected()) {
       const primaryOrderId = resolvePrimaryOrderId(createdBooking)

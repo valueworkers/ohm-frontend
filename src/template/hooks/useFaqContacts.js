@@ -24,7 +24,7 @@ function whatsappFromPhone(phone) {
   return `https://wa.me/${withCountry}`
 }
 
-/** Loads GET /faq/contacts/; falls back to tenant profile / env. */
+/** Loads GET /api/content/contacts/; falls back to tenant profile / env. */
 export const useFaqContacts = () => {
   const { email: tenantEmail, phone: tenantPhone } = useTenant()
   const [apiContacts, setApiContacts] = useState(() => emptyFaqContactsView())

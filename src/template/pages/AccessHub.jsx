@@ -42,7 +42,7 @@ function AccessHub() {
         Roles &amp; assignments
       </h1>
       <p className="mt-2 text-sm text-slate-600">
-        Manage permission groups, co-owners, and group members.
+        Manage permission groups, co-owners, ops admins, and group members.
       </p>
 
       <div

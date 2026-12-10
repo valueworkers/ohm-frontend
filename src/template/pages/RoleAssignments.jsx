@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
+import { FiEye, FiEyeOff } from 'react-icons/fi'
+import {
+  createOpsAdmin,
+  deleteOpsAdmin,
+  listOpsAdmins,
+  updateOpsAdmin,
+} from '../../api/opsAdmins'
 import { isTenantAuthenticated } from '../api/tenantAuth'
 import {
   addGroupMembers,
@@ -8,6 +15,15 @@ import {
   listUsers,
   removeGroupMember,
 } from '../api/rolesApi'
+
+const EMPTY_OPS = {
+  first_name: '',
+  last_name: '',
+  email: '',
+  phone: '',
+  password: '',
+  is_active: true,
+}
 
 function memberLabel(user) {
   return (
@@ -30,6 +46,16 @@ function RoleAssignments({ embedded = false }) {
   const [errorMessage, setErrorMessage] = useState('')
   const [statusMessage, setStatusMessage] = useState('')
 
+  const [opsAdmins, setOpsAdmins] = useState([])
+  const [isLoadingOps, setIsLoadingOps] = useState(true)
+  const [opsFormOpen, setOpsFormOpen] = useState(false)
+  const [opsForm, setOpsForm] = useState(EMPTY_OPS)
+  const [editingOpsId, setEditingOpsId] = useState(null)
+  const [isSavingOps, setIsSavingOps] = useState(false)
+  const [opsError, setOpsError] = useState('')
+  const [opsStatus, setOpsStatus] = useState('')
+  const [showOpsPassword, setShowOpsPassword] = useState(false)
+
   async function loadBase() {
     setIsLoading(true)
     setErrorMessage('')
@@ -40,11 +66,10 @@ function RoleAssignments({ embedded = false }) {
       ])
       setRoles(roleList)
       setUsers(userList)
-      const firstGroup =
-        roleList[0]?.id != null ? String(roleList[0].id) : ''
+      const firstGroup = roleList[0]?.id != null ? String(roleList[0].id) : ''
       setSelectedGroupId((prev) => prev || firstGroup)
       setSelectedUserId((prev) =>
-        prev || (userList[0]?.id != null ? String(userList[0].id) : '')
+        prev || (userList[0]?.id != null ? String(userList[0].id) : ''),
       )
     } catch (error) {
       setErrorMessage(error.message || 'Could not load assignment data.')
@@ -67,9 +92,23 @@ function RoleAssignments({ embedded = false }) {
     }
   }
 
+  async function loadOpsAdmins() {
+    setIsLoadingOps(true)
+    setOpsError('')
+    try {
+      setOpsAdmins(await listOpsAdmins())
+    } catch (error) {
+      setOpsAdmins([])
+      setOpsError(error.message || 'Could not load ops admins.')
+    } finally {
+      setIsLoadingOps(false)
+    }
+  }
+
   useEffect(() => {
     if (!canAccess) return undefined
     loadBase()
+    loadOpsAdmins()
     return undefined
   }, [canAccess])
 
@@ -115,10 +154,319 @@ function RoleAssignments({ embedded = false }) {
     }
   }
 
+  function openAddOpsAdmin() {
+    setEditingOpsId(null)
+    setOpsForm(EMPTY_OPS)
+    setShowOpsPassword(false)
+    setOpsError('')
+    setOpsStatus('')
+    setOpsFormOpen(true)
+  }
+
+  function startEditOps(admin) {
+    setEditingOpsId(admin.id)
+    setOpsForm({
+      first_name: admin.first_name || '',
+      last_name: admin.last_name || '',
+      email: admin.email || '',
+      phone: admin.phone || '',
+      password: '',
+      is_active: admin.is_active !== false,
+    })
+    setShowOpsPassword(false)
+    setOpsError('')
+    setOpsStatus('')
+    setOpsFormOpen(true)
+  }
+
+  function resetOpsForm() {
+    setEditingOpsId(null)
+    setOpsForm(EMPTY_OPS)
+    setShowOpsPassword(false)
+    setOpsFormOpen(false)
+  }
+
+  async function handleSaveOps(event) {
+    event.preventDefault()
+    setIsSavingOps(true)
+    setOpsError('')
+    setOpsStatus('')
+    try {
+      if (editingOpsId) {
+        await updateOpsAdmin(editingOpsId, {
+          first_name: opsForm.first_name,
+          last_name: opsForm.last_name,
+          phone: opsForm.phone,
+          is_active: opsForm.is_active,
+        })
+        setOpsStatus('Ops admin updated.')
+      } else {
+        if (!opsForm.password || opsForm.password.length < 6) {
+          setOpsError('Password must be at least 6 characters.')
+          setIsSavingOps(false)
+          return
+        }
+        await createOpsAdmin({
+          email: opsForm.email,
+          password: opsForm.password,
+          first_name: opsForm.first_name,
+          middle_name: '',
+          last_name: opsForm.last_name,
+          phone: opsForm.phone,
+          is_active: opsForm.is_active,
+        })
+        setOpsStatus('Ops admin added.')
+      }
+      resetOpsForm()
+      await loadOpsAdmins()
+      await loadBase()
+    } catch (error) {
+      setOpsError(error.message || 'Could not save ops admin.')
+    } finally {
+      setIsSavingOps(false)
+    }
+  }
+
+  async function handleDeleteOps(opsAdminId) {
+    if (!window.confirm('Remove this ops admin?')) return
+    setIsSavingOps(true)
+    setOpsError('')
+    try {
+      await deleteOpsAdmin(opsAdminId)
+      if (editingOpsId === opsAdminId) resetOpsForm()
+      setOpsStatus('Ops admin removed.')
+      await loadOpsAdmins()
+    } catch (error) {
+      setOpsError(error.message || 'Could not remove ops admin.')
+    } finally {
+      setIsSavingOps(false)
+    }
+  }
+
   const content = (
     <>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Ops admins</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Create tenant users with the Ops Manager role.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openAddOpsAdmin}
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800"
+          >
+            Add ops admin
+          </button>
+        </div>
+
+        {isLoadingOps ? (
+          <p className="mt-4 text-sm text-slate-500">Loading ops admins…</p>
+        ) : null}
+
+        {opsError ? (
+          <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+            {opsError}
+          </p>
+        ) : null}
+
+        {opsStatus ? (
+          <p className="mt-4 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-800" role="status">
+            {opsStatus}
+          </p>
+        ) : null}
+
+        {!isLoadingOps && opsAdmins.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-500">No ops admins yet.</p>
+        ) : null}
+
+        {opsAdmins.length > 0 ? (
+          <ul className="mt-4 space-y-3">
+            {opsAdmins.map((admin) => (
+              <li
+                key={admin.id || admin.email}
+                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 px-3 py-3"
+              >
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    {admin.full_name || admin.email}
+                  </p>
+                  {admin.email ? (
+                    <p className="text-sm text-slate-500">{admin.email}</p>
+                  ) : null}
+                  {admin.phone ? (
+                    <p className="text-sm text-slate-500">{admin.phone}</p>
+                  ) : null}
+                  <p className="mt-1 text-xs font-medium text-slate-500">
+                    {admin.is_active ? 'Active' : 'Inactive'} · OPS_MANAGER
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {admin.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="rounded-full border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        onClick={() => startEditOps(admin)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingOps}
+                        className="rounded-full border border-rose-200 px-3 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-50"
+                        onClick={() => handleDeleteOps(admin.id)}
+                      >
+                        Remove
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {opsFormOpen ? (
+          <form
+            onSubmit={handleSaveOps}
+            className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4"
+          >
+            <h3 className="text-sm font-semibold text-slate-900">
+              {editingOpsId ? 'Edit ops admin' : 'Add ops admin'}
+            </h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="ops-first-name" className="block text-sm font-semibold text-slate-800">
+                  First name
+                </label>
+                <input
+                  id="ops-first-name"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
+                  value={opsForm.first_name}
+                  onChange={(event) =>
+                    setOpsForm((prev) => ({ ...prev, first_name: event.target.value }))
+                  }
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="ops-last-name" className="block text-sm font-semibold text-slate-800">
+                  Last name
+                </label>
+                <input
+                  id="ops-last-name"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
+                  value={opsForm.last_name}
+                  onChange={(event) =>
+                    setOpsForm((prev) => ({ ...prev, last_name: event.target.value }))
+                  }
+                  required
+                />
+              </div>
+            </div>
+            {!editingOpsId ? (
+              <>
+                <div>
+                  <label htmlFor="ops-email" className="block text-sm font-semibold text-slate-800">
+                    Email
+                  </label>
+                  <input
+                    id="ops-email"
+                    type="email"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
+                    value={opsForm.email}
+                    onChange={(event) =>
+                      setOpsForm((prev) => ({ ...prev, email: event.target.value }))
+                    }
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ops-password" className="block text-sm font-semibold text-slate-800">
+                    Password
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      id="ops-password"
+                      type={showOpsPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-11"
+                      value={opsForm.password}
+                      onChange={(event) =>
+                        setOpsForm((prev) => ({ ...prev, password: event.target.value }))
+                      }
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-r-xl"
+                      onClick={() => setShowOpsPassword((prev) => !prev)}
+                      aria-label={showOpsPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showOpsPassword ? (
+                        <FiEyeOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <FiEye className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : null}
+            <div>
+              <label htmlFor="ops-phone" className="block text-sm font-semibold text-slate-800">
+                Mobile number
+              </label>
+              <input
+                id="ops-phone"
+                type="tel"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
+                value={opsForm.phone}
+                onChange={(event) =>
+                  setOpsForm((prev) => ({ ...prev, phone: event.target.value }))
+                }
+                required
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={opsForm.is_active}
+                onChange={(event) =>
+                  setOpsForm((prev) => ({ ...prev, is_active: event.target.checked }))
+                }
+              />
+              Active
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={isSavingOps}
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {isSavingOps
+                  ? 'Saving…'
+                  : editingOpsId
+                    ? 'Update ops admin'
+                    : 'Create ops admin'}
+              </button>
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center justify-center rounded-full border border-slate-200 px-5 text-sm font-semibold text-slate-700 hover:bg-white"
+                onClick={resetOpsForm}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </section>
+
       {isLoading ? (
-        <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
+        <p className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
           Loading…
         </p>
       ) : null}
@@ -256,7 +604,7 @@ function RoleAssignments({ embedded = false }) {
       </p>
       <h1 className="mt-2 text-2xl font-bold text-slate-900">Assignments</h1>
       <p className="mt-2 text-sm text-slate-600">
-        Add or remove users from permission groups.
+        Manage ops admins and permission group members.
       </p>
       <div className="mt-6">{content}</div>
     </div>

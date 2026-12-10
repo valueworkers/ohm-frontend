@@ -5,12 +5,17 @@ import { FiMapPin, FiClock, FiStar, FiHeart, FiShare2, FiPhone, FiMail, FiUser, 
 import axios from 'axios'
 import AlertModal from '../components/AlertModal'
 import { createPatientDocument } from '../api/ermPatientRecordsApi'
-import { fetchServicesDropdown } from '../api/catalog'
+import {
+  createBillingBooking,
+  fetchPackagesByBelongsTo,
+  fetchPatientAvailability,
+  fetchPublicServiceDropdown,
+  submitUpfrontPayment,
+} from '../api/bookingApi'
 import { compressFileForUpload } from '../utils/compressUploadFiles'
 import { getMonthlyBlockDateStrings } from '../utils/monthlyBookingDates'
 import { hasOwnerPrivileges, isCareStaffUser } from '../utils/authRoles'
 import TwelveHourTimeSelect from '../components/Dashboard/TwelveHourTimeSelect'
-import { resolveCurrentTenantSlug } from '../../utils/tenantHeader'
 
 const periodBadgeLabel = (periodRaw) => {
   const p = String(periodRaw || 'DAILY').toUpperCase()
@@ -567,7 +572,7 @@ const InHouse = () => {
     }
   }, [])
 
-  // Load packages for venue (In House (Inpatient Care) path): GET /booking/packages/by_belongs_to/?entity=Venue&id={venueId}
+  // Load packages for venue: GET /api/billing/packages/by_belongs_to/ (fallback: packages list)
   const loadPackagesForVenue = useCallback(async (venueId) => {
     if (!venueId) return
     const accessToken = localStorage.getItem('access_token')
@@ -578,11 +583,11 @@ const InHouse = () => {
     setIsLoadingPackages(true)
     setPackagesError('')
     try {
-      const apiUrl = `${import.meta.env.VITE_BASEURL_CARE}/booking/packages/by_belongs_to/?entity=Venue&id=${encodeURIComponent(venueId)}`
-      const response = await axios.get(apiUrl, {
-        headers: { Authorization: `Bearer ${accessToken}` },
+      const packagesData = await fetchPackagesByBelongsTo({
+        entity: 'Venue',
+        id: venueId,
+        packageType: 'IN_HOUSE',
       })
-      const packagesData = Array.isArray(response.data) ? response.data : (response.data?.results ?? [])
       setPackagesList(packagesData)
       lastPackagesFetchKeyRef.current = `venue:${venueId}`
     } catch (err) {
@@ -597,7 +602,7 @@ const InHouse = () => {
     }
   }, [])
 
-  // Load packages for selected service (entity=service only for both In House types)
+  // Load packages for selected service
   const loadPackagesForService = useCallback(async (serviceId, serviceObj) => {
     if (!serviceId) {
       return
@@ -613,12 +618,11 @@ const InHouse = () => {
     setPackagesError('')
 
     try {
-      const apiUrl = `${import.meta.env.VITE_BASEURL_CARE}/booking/packages/by_belongs_to/?entity=service&id=${encodeURIComponent(serviceId)}`
-      const response = await axios.get(apiUrl, {
-        headers: { Authorization: `Bearer ${accessToken}` },
+      const packagesData = await fetchPackagesByBelongsTo({
+        entity: 'service',
+        id: serviceId,
+        packageType: 'IN_HOUSE',
       })
-
-      const packagesData = Array.isArray(response.data) ? response.data : (response.data?.results ?? [])
       setPackagesList(packagesData)
       lastPackagesFetchKeyRef.current = `service:${serviceId}`
     } catch (err) {
@@ -917,7 +921,7 @@ const InHouse = () => {
     }
   }, [isRegistrationComplete])
 
-  // GET /api/catalog/services/dropdown/?service_type=IN_HOUSE|OPD
+  // GET /api/catalog/public-services/service_dropdown/?service_type=IN_HOUSE|OPD
   const fetchOpdServicesDropdown = useCallback(async (locationTypeForApi) => {
     if (!isRegistrationComplete) return
 
@@ -928,12 +932,10 @@ const InHouse = () => {
     setServiceError('')
     setServicesList([])
     try {
-      const list = await fetchServicesDropdown(resolveCurrentTenantSlug(), {
-        serviceType: serviceTypeParam,
-      })
+      const list = await fetchPublicServiceDropdown(serviceTypeParam)
       setServicesList(list)
     } catch (error) {
-      console.error('Error fetching services (catalog dropdown):', error)
+      console.error('Error fetching services (public dropdown):', error)
       const msg =
         error.response?.data?.message ??
         error.response?.data?.detail ??
@@ -1084,18 +1086,12 @@ const InHouse = () => {
     setIsLoadingServiceAvailability(true)
     setServiceAvailabilityError('')
     try {
-      const response = await axios.get(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/availability/`,
-        {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          params: {
-            patient_id: patientId,
-            month: currentMonth.getMonth() + 1,
-            year: currentMonth.getFullYear(),
-          },
-        }
-      )
-      setServiceAvailability(response?.data || null)
+      const data = await fetchPatientAvailability({
+        patientId,
+        month: currentMonth.getMonth() + 1,
+        year: currentMonth.getFullYear(),
+      })
+      setServiceAvailability(data || null)
     } catch (error) {
       setServiceAvailability(null)
       const msg =
@@ -2421,7 +2417,7 @@ const InHouse = () => {
     setCurrentStep(3)
     setIsLocalityDropdownOpen(false)
     try {
-      await loadPackagesForVenue(venue.id) // In House (Inpatient Care): /booking/packages/by_belongs_to/?entity=Venue&id={venueId}
+      await loadPackagesForVenue(venue.id)
     } catch (err) {
       console.error('handleVenueSelect: Error loading venue packages', err)
     }
@@ -2983,22 +2979,13 @@ const InHouse = () => {
     setIsSubmittingUpfrontPayment(true)
     setUpfrontPaymentError('')
     try {
-      await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/api/billing/payments/upfront-payment/`,
-        {
-          primary_order_id: Number(upfrontPaymentOrderId),
-          amount: amount.toFixed(2),
-          method: upfrontPaymentForm.method,
-          reference: String(upfrontPaymentForm.reference || 'upfront-payment').trim() || 'upfront-payment',
-          paid_date: upfrontPaymentForm.paidDate,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      )
+      await submitUpfrontPayment({
+        primary_order_id: upfrontPaymentOrderId,
+        amount,
+        method: upfrontPaymentForm.method,
+        reference: upfrontPaymentForm.reference,
+        paid_date: upfrontPaymentForm.paidDate,
+      })
       setShowUpfrontPaymentModal(false)
       setUpfrontPaymentOrderId(null)
       showAlert('Booking and upfront payment recorded successfully.', 'success')
@@ -3142,14 +3129,8 @@ const InHouse = () => {
     }
 
     let createdBooking = null
-    let response = null
     try {
-      response = await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/booking/bookings/`,
-        bookingPayload,
-        { headers: { Authorization: `Bearer ${accessToken}` } }
-      )
-      createdBooking = response.data
+      createdBooking = await createBillingBooking(bookingPayload)
     } catch (err) {
       const msg = err.response?.data?.message ?? err.response?.data?.detail ?? err.message ?? 'Failed to create booking'
       showAlert(msg, 'error')
@@ -3159,7 +3140,7 @@ const InHouse = () => {
 
     setIsSubmittingBooking(false)
 
-    const successMessage = response?.data?.message ?? createdBooking?.message ?? 'Booking created successfully.'
+    const successMessage = createdBooking?.message ?? 'Booking created successfully.'
 
     if (isUpfrontPaymentSelected()) {
       const primaryOrderId = resolvePrimaryOrderId(createdBooking)

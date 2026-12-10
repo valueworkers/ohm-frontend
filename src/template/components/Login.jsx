@@ -54,8 +54,11 @@ function Login() {
     confirmPassword: '',
   })
   const [signupForm, setSignupForm] = useState(EMPTY_SIGNUP)
+  const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [showSignupPassword, setShowSignupPassword] = useState(false)
   const [showSignupConfirm, setShowSignupConfirm] = useState(false)
+  const [showForgotNewPassword, setShowForgotNewPassword] = useState(false)
+  const [showForgotConfirmPassword, setShowForgotConfirmPassword] = useState(false)
   const [tokenValue, setTokenValue] = useState('')
   const [showTokenLogin, setShowTokenLogin] = useState(false)
   const [tokenNotice, setTokenNotice] = useState('')
@@ -72,7 +75,7 @@ function Login() {
 
   useEffect(() => {
     if (isTenantAuthenticated()) {
-      navigate('/account', { replace: true })
+      navigate('/', { replace: true })
     }
   }, [navigate])
 
@@ -132,7 +135,7 @@ function Login() {
       })
       saveTenantAuthSession(result)
       setStatusMessage('Signed in successfully.')
-      navigate('/account', { replace: true })
+      navigate('/', { replace: true })
     } catch (error) {
       setIsError(true)
       setStatusMessage(error.message || 'Login failed. Please try again.')
@@ -185,7 +188,7 @@ function Login() {
       const result = await tenantLoginWithOtp({ username, otp })
       saveTenantAuthSession(result)
       setStatusMessage('Signed in successfully.')
-      navigate('/account', { replace: true })
+      navigate('/', { replace: true })
     } catch (error) {
       setIsError(true)
       setStatusMessage(error.message || 'OTP login failed.')
@@ -305,7 +308,7 @@ function Login() {
       if (hasTokens) {
         saveTenantAuthSession(result)
         setStatusMessage('Account created. Signed in successfully.')
-        navigate('/account', { replace: true })
+        navigate('/', { replace: true })
         return
       }
       setSignupForm(EMPTY_SIGNUP)
@@ -408,19 +411,29 @@ function Login() {
                 </div>
                 <div className="tenant-login-field">
                   <label htmlFor="tenant-login-password">Password</label>
-                  <input
-                    id="tenant-login-password"
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={passwordForm.password}
-                    onChange={(event) =>
-                      setPasswordForm((prev) => ({
-                        ...prev,
-                        password: event.target.value,
-                      }))
-                    }
-                  />
+                  <div className="tenant-login-password-wrap">
+                    <input
+                      id="tenant-login-password"
+                      type={showLoginPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={passwordForm.password}
+                      onChange={(event) =>
+                        setPasswordForm((prev) => ({
+                          ...prev,
+                          password: event.target.value,
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="tenant-login-password-toggle"
+                      aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowLoginPassword((prev) => !prev)}
+                    >
+                      {showLoginPassword ? <FiEyeOff size={16} /> : <FiEye size={16} />}
+                    </button>
+                  </div>
                 </div>
                 <button type="button" className="tenant-login-link" onClick={openForgot}>
                   Forgot?
@@ -763,33 +776,63 @@ function Login() {
                 </div>
                 <div className="tenant-login-field">
                   <label htmlFor="tenant-forgot-new">New password</label>
-                  <input
-                    id="tenant-forgot-new"
-                    type="password"
-                    required
-                    value={forgotForm.newPassword}
-                    onChange={(event) =>
-                      setForgotForm((prev) => ({
-                        ...prev,
-                        newPassword: event.target.value,
-                      }))
-                    }
-                  />
+                  <div className="tenant-login-password-wrap">
+                    <input
+                      id="tenant-forgot-new"
+                      type={showForgotNewPassword ? 'text' : 'password'}
+                      required
+                      value={forgotForm.newPassword}
+                      onChange={(event) =>
+                        setForgotForm((prev) => ({
+                          ...prev,
+                          newPassword: event.target.value,
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="tenant-login-password-toggle"
+                      aria-label={
+                        showForgotNewPassword ? 'Hide new password' : 'Show new password'
+                      }
+                      onClick={() => setShowForgotNewPassword((prev) => !prev)}
+                    >
+                      {showForgotNewPassword ? <FiEyeOff size={16} /> : <FiEye size={16} />}
+                    </button>
+                  </div>
                 </div>
                 <div className="tenant-login-field">
                   <label htmlFor="tenant-forgot-confirm">Confirm password</label>
-                  <input
-                    id="tenant-forgot-confirm"
-                    type="password"
-                    required
-                    value={forgotForm.confirmPassword}
-                    onChange={(event) =>
-                      setForgotForm((prev) => ({
-                        ...prev,
-                        confirmPassword: event.target.value,
-                      }))
-                    }
-                  />
+                  <div className="tenant-login-password-wrap">
+                    <input
+                      id="tenant-forgot-confirm"
+                      type={showForgotConfirmPassword ? 'text' : 'password'}
+                      required
+                      value={forgotForm.confirmPassword}
+                      onChange={(event) =>
+                        setForgotForm((prev) => ({
+                          ...prev,
+                          confirmPassword: event.target.value,
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="tenant-login-password-toggle"
+                      aria-label={
+                        showForgotConfirmPassword
+                          ? 'Hide confirm password'
+                          : 'Show confirm password'
+                      }
+                      onClick={() => setShowForgotConfirmPassword((prev) => !prev)}
+                    >
+                      {showForgotConfirmPassword ? (
+                        <FiEyeOff size={16} />
+                      ) : (
+                        <FiEye size={16} />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </>
             ) : null}

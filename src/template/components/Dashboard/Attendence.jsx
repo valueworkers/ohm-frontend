@@ -4,8 +4,6 @@ import { hasOwnerPrivileges } from '../../utils/authRoles';
 import {
   EMPLOYEE_DEFAULT_ORDERING,
   EMPLOYEE_DEFAULT_PAGE_SIZE,
-  EMPLOYEE_USER_TYPE_MANAGER,
-  EMPLOYEE_USER_TYPE_STAFF,
   buildEmployeesListUrl,
   deriveEmployeeStatusFromFlags,
   ensureEmployeesListUrl,
@@ -22,54 +20,45 @@ const matchesStatusFilter = (employee, status) => {
   return derived === key;
 };
 
-const employeesListUrl = (searchQuery, userType, status = 'ACTIVE', href = null) =>
+const employeesListUrl = (searchQuery, status = 'ACTIVE', href = null) =>
   buildEmployeesListUrl(
     href,
     searchQuery,
     '',
     status,
-    userType,
+    '',
     EMPLOYEE_DEFAULT_PAGE_SIZE,
     EMPLOYEE_DEFAULT_ORDERING
   );
 
-/** Rewrite path to /api/auth/employees/ and apply search + status filters. */
-const resolveAttendanceEmployeesUrl = (urlOrHref, searchQuery, userType, status) => {
+/** Rewrite path to /api/auth/employees/ and apply search + status filters (no user_type). */
+const resolveAttendanceEmployeesUrl = (urlOrHref, searchQuery, status) => {
   const base = urlOrHref
-    ? ensureEmployeesListUrl(urlOrHref, userType, searchQuery)
+    ? ensureEmployeesListUrl(urlOrHref, '', searchQuery)
     : null;
-  return employeesListUrl(searchQuery, userType, status, base);
+  return employeesListUrl(searchQuery, status, base);
 };
 
 const DEFAULT_PHOTO = 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mnx8cHJvZmlsZXxlbnwwfHwwfHx8MA%3D%3D';
 
 const Attendence = () => {
   const [authUser, setAuthUser] = useState(null);
-  const [mainTab, setMainTab] = useState('attendance'); // attendance
-  const [subTab, setSubTab] = useState('my-staff'); // my-staff | my-manager | my | add | reports
+  const [mainTab] = useState('attendance'); // attendance
   const [attendanceData, setAttendanceData] = useState([]);
-  const [managers, setManagers] = useState([]);
   const [staff, setStaff] = useState([]);
-  const [isLoadingManagers, setIsLoadingManagers] = useState(false);
   const [isLoadingStaff, setIsLoadingStaff] = useState(false);
-  const [managersError, setManagersError] = useState('');
   const [staffError, setStaffError] = useState('');
   const [detailsData, setDetailsData] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [currentPageManagers, setCurrentPageManagers] = useState(1);
   const [currentPageStaff, setCurrentPageStaff] = useState(1);
   const [searchStaff, setSearchStaff] = useState('');
-  const [searchManager, setSearchManager] = useState('');
   const [statusFilter, setStatusFilter] = useState('ACTIVE');
   const [nextUrlStaff, setNextUrlStaff] = useState(null);
   const [previousUrlStaff, setPreviousUrlStaff] = useState(null);
   const [totalCountStaff, setTotalCountStaff] = useState(0);
-  const [nextUrlManagers, setNextUrlManagers] = useState(null);
-  const [previousUrlManagers, setPreviousUrlManagers] = useState(null);
-  const [totalCountManagers, setTotalCountManagers] = useState(0);
   const [nextUrlEmployeeList, setNextUrlEmployeeList] = useState(null); // Pagination URLs for employee sidebar list
   const [previousUrlEmployeeList, setPreviousUrlEmployeeList] = useState(null);
   const [totalCountEmployeeList, setTotalCountEmployeeList] = useState(0);
@@ -126,40 +115,6 @@ const Attendence = () => {
     }
   };
 
-  // Navigate to specific page for staff
-  const goToStaffPage = async (page) => {
-    if (page < 1 || page > getTotalPages(totalCountStaff, ITEMS_PER_PAGE) || isLoadingStaff) return;
-    let url = employeesListUrl(searchStaff, EMPLOYEE_USER_TYPE_STAFF, statusFilter);
-    url = getUrlWithPage(url, page);
-    await fetchStaff(url, false, searchStaff);
-    setCurrentPageStaff(page);
-  };
-
-  // Navigate to specific page for managers
-  const goToManagerPage = async (page) => {
-    if (page < 1 || page > getTotalPages(totalCountManagers, ITEMS_PER_PAGE) || isLoadingManagers) return;
-    let url = employeesListUrl(searchManager, EMPLOYEE_USER_TYPE_MANAGER, statusFilter);
-    url = getUrlWithPage(url, page);
-    await fetchManagers(url, false, searchManager);
-    setCurrentPageManagers(page);
-  };
-
-  // Navigate to specific page for employee list
-  const goToEmployeeListPage = async (page, isStaff = true) => {
-    const totalPages = getTotalPages(totalCountEmployeeList, EMPLOYEES_PER_PAGE);
-    if (page < 1 || page > totalPages || (isStaff ? isLoadingStaff : isLoadingManagers)) return;
-    if (isStaff) {
-      let url = employeesListUrl(searchStaff, EMPLOYEE_USER_TYPE_STAFF, statusFilter);
-      url = getUrlWithPage(url, page);
-      await fetchStaff(url, true, searchStaff);
-    } else {
-      let url = employeesListUrl(searchManager, EMPLOYEE_USER_TYPE_MANAGER, statusFilter);
-      url = getUrlWithPage(url, page);
-      await fetchManagers(url, true, searchManager);
-    }
-    setCurrentPageEmployeeList(page);
-  };
-
   useEffect(() => {
     const checkAuthStatus = () => {
       try {
@@ -188,23 +143,6 @@ const Attendence = () => {
   }, []);
 
   const isVsreOwner = useMemo(() => hasOwnerPrivileges(authUser), [authUser]);
-
-  // Reset sub-tab when main tab changes
-  useEffect(() => {
-    if (mainTab === 'attendance') {
-      setSubTab('my-staff');
-    }
-    setCurrentPage(1);
-    setCurrentPageManagers(1);
-    setCurrentPageStaff(1);
-    setCurrentPageEmployeeList(1);
-    // Reset attendance view when switching tabs
-    setShowAttendanceView(false);
-    setSelectedEmployee(null);
-    setAttendanceEmployeeList([]);
-    setTempAttendanceRecords({});
-    setOpenDropdownDate(null);
-  }, [mainTab]);
 
   const fetchAttendance = async () => {
     if (!isVsreOwner) {
@@ -269,27 +207,6 @@ const Attendence = () => {
     return [];
   };
 
-  const normalizeManagerFromApi = (data) => {
-    if (!data) return null;
-    const fullName = [data.first_name, data.middle_name, data.last_name]
-      .filter(Boolean)
-      .join(' ');
-    const profileStatus = deriveEmployeeStatusFromFlags(data.is_active, data.is_deleted);
-    return {
-      id: data.id ?? Date.now(),
-      name: fullName || data.name || 'New Manager',
-      firstName: data.first_name || '',
-      lastName: data.last_name || '',
-      mobile: data.mobile_number || data.phone || '',
-      email: data.email || '',
-      userPersona: 'MANAGER',
-      photo: data.profile_pic || data.photo || DEFAULT_PHOTO,
-      empActive: data.is_active !== false,
-      isDeleted: Boolean(data.is_deleted),
-      profileStatus,
-    };
-  };
-
   const normalizeStaffFromApi = (data) => {
     if (!data) return null;
     const fullName = [data.first_name, data.middle_name, data.last_name]
@@ -298,81 +215,18 @@ const Attendence = () => {
     const profileStatus = deriveEmployeeStatusFromFlags(data.is_active, data.is_deleted);
     return {
       id: data.id ?? Date.now(),
-      name: fullName || data.name || 'New Staff',
+      name: fullName || data.name || 'New Employee',
       firstName: data.first_name || '',
       lastName: data.last_name || '',
       mobile: data.mobile_number || data.phone || '',
       email: data.email || '',
-      userPersona: 'STAFF',
+      userPersona: data.user_type || 'STAFF',
       photo: data.profile_pic || data.photo || DEFAULT_PHOTO,
       empActive: data.is_active !== false,
       isDeleted: Boolean(data.is_deleted),
       profileStatus,
     };
   };
-
-  const fetchManagers = useCallback(async (url = null, updateEmployeeListPagination = false, searchQuery = '') => {
-    const accessToken = localStorage.getItem('access_token');
-    if (!accessToken) {
-      setManagersError('Authorization token missing. Please log in again.');
-      return;
-    }
-
-    setIsLoadingManagers(true);
-    setManagersError('');
-
-    try {
-      const apiUrl = resolveAttendanceEmployeesUrl(
-        url,
-        searchQuery,
-        EMPLOYEE_USER_TYPE_MANAGER,
-        statusFilter
-      );
-
-      const response = await axios.get(apiUrl, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-
-      const managersPayload = extractArray(response.data);
-      
-      // Store pagination URLs and current page from API
-      // Normalize null/empty string to null for consistent checking
-      const nextUrl = response.data?.next;
-      const previousUrl = response.data?.previous;
-      setNextUrlManagers(nextUrl && typeof nextUrl === 'string' && nextUrl.trim() ? nextUrl : null);
-      setPreviousUrlManagers(previousUrl && typeof previousUrl === 'string' && previousUrl.trim() ? previousUrl : null);
-      setTotalCountManagers(response.data?.count || managersPayload.length);
-      
-      // Update current page from API response if available
-      if (response.data?.current_page !== undefined) {
-        setCurrentPageManagers(response.data.current_page);
-      }
-      
-      // Also update employee list pagination if we're viewing managers in attendance
-      if (updateEmployeeListPagination || (mainTab === 'attendance' && subTab === 'my-manager')) {
-        setNextUrlEmployeeList(nextUrl && typeof nextUrl === 'string' && nextUrl.trim() ? nextUrl : null);
-        setPreviousUrlEmployeeList(previousUrl && typeof previousUrl === 'string' && previousUrl.trim() ? previousUrl : null);
-        setTotalCountEmployeeList(response.data?.count || managersPayload.length);
-        if (response.data?.current_page !== undefined) {
-          setCurrentPageEmployeeList(response.data.current_page);
-        }
-      }
-
-      const normalizedManagers = managersPayload.map(normalizeManagerFromApi).filter(Boolean);
-      setManagers(normalizedManagers);
-    } catch (error) {
-      const responseData = error.response?.data;
-      let message =
-        (typeof responseData === 'string' && responseData) ||
-        responseData?.message ||
-        error.message ||
-        'Failed to fetch managers.';
-      setManagersError(message);
-      setManagers([]);
-    } finally {
-      setIsLoadingManagers(false);
-    }
-  }, [mainTab, subTab, statusFilter]);
 
   const fetchStaff = useCallback(async (url = null, updateEmployeeListPagination = false, searchQuery = '') => {
     const accessToken = localStorage.getItem('access_token');
@@ -388,7 +242,6 @@ const Attendence = () => {
       const apiUrl = resolveAttendanceEmployeesUrl(
         url,
         searchQuery,
-        EMPLOYEE_USER_TYPE_STAFF,
         statusFilter
       );
 
@@ -411,8 +264,7 @@ const Attendence = () => {
         setCurrentPageStaff(response.data.current_page);
       }
       
-      // Also update employee list pagination if we're viewing staff in attendance
-      if (updateEmployeeListPagination || (mainTab === 'attendance' && subTab === 'my-staff')) {
+      if (updateEmployeeListPagination || mainTab === 'attendance') {
         setNextUrlEmployeeList(nextUrl && typeof nextUrl === 'string' && nextUrl.trim() ? nextUrl : null);
         setPreviousUrlEmployeeList(previousUrl && typeof previousUrl === 'string' && previousUrl.trim() ? previousUrl : null);
         setTotalCountEmployeeList(response.data?.count || staffPayload.length);
@@ -435,7 +287,7 @@ const Attendence = () => {
     } finally {
       setIsLoadingStaff(false);
     }
-  }, [mainTab, subTab, statusFilter]);
+  }, [mainTab, statusFilter]);
 
   // Fetch attendance statuses with pagination support (optimized with safety limit)
   const fetchAttendanceStatuses = async () => {
@@ -480,24 +332,15 @@ const Attendence = () => {
   };
 
   useEffect(() => {
-    if (isVsreOwner && mainTab === 'attendance' && subTab === 'my-manager') {
-      // Reset pagination URLs to ensure clean state
-      setNextUrlManagers(null);
-      setPreviousUrlManagers(null);
-      setCurrentPageManagers(1);
-      fetchManagers();
-    }
-    if (isVsreOwner && mainTab === 'attendance' && subTab === 'my-staff') {
-      // Reset ref and fetch staff directly when tab changes (without search)
+    if (isVsreOwner && mainTab === 'attendance') {
       lastSearchQueryRef.current = '';
-      // Reset pagination URLs to ensure clean state
       setNextUrlStaff(null);
       setPreviousUrlStaff(null);
       setCurrentPageStaff(1);
       setCurrentPageEmployeeList(1);
       fetchStaff(null, false, '');
     }
-  }, [isVsreOwner, mainTab, subTab, fetchManagers, fetchStaff]);
+  }, [isVsreOwner, mainTab, fetchStaff]);
 
   // Fetch attendance statuses on mount
   useEffect(() => {
@@ -505,13 +348,6 @@ const Attendence = () => {
       fetchAttendanceStatuses();
     }
   }, [isVsreOwner]);
-
-  // Reset subTab when mainTab changes
-  useEffect(() => {
-    if (mainTab === 'attendance' && subTab !== 'my-staff' && subTab !== 'my-manager' && subTab !== 'reports') {
-      setSubTab('my-staff');
-    }
-  }, [mainTab]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -549,40 +385,15 @@ const Attendence = () => {
     [staff, statusFilter]
   );
 
-  const filteredManagers = useMemo(
-    () => managers.filter((emp) => matchesStatusFilter(emp, statusFilter)),
-    [managers, statusFilter]
-  );
-
   // Handle search button click or Enter key press
   const handleSearchStaff = () => {
-    if (mainTab === 'attendance' && subTab === 'my-staff') {
-      // Reset to page 1 when searching
+    if (mainTab === 'attendance') {
       setCurrentPageStaff(1);
       setCurrentPageEmployeeList(1);
-      // Update ref and call API
       lastSearchQueryRef.current = searchStaff;
       fetchStaff(null, false, searchStaff);
     }
   };
-
-  // Handle manager search button click or Enter key press
-  const handleSearchManager = () => {
-    if (mainTab === 'attendance' && subTab === 'my-manager') {
-      // Reset to page 1 when searching
-      setCurrentPageManagers(1);
-      setCurrentPageEmployeeList(1);
-      // Call API with search query
-      fetchManagers(null, false, searchManager);
-    }
-  };
-
-  useEffect(() => {
-    if (searchManager.trim()) {
-      setCurrentPageManagers(1);
-      setCurrentPageEmployeeList(1);
-    }
-  }, [searchManager]);
 
   // Calendar helpers
   const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -942,45 +753,23 @@ const Attendence = () => {
     }
   }, [selectedEmployee?.id, attendanceRecords, showAttendanceView]);
 
-  // Automatically open attendance view when switching to my-staff or my-manager
+  // Automatically open attendance view when employees load
   useEffect(() => {
-    if (mainTab === 'attendance' && subTab === 'my-staff' && filteredStaff.length > 0) {
-      // Check if currently selected employee is a staff member
-      const isSelectedEmployeeStaff = selectedEmployee && filteredStaff.some(s => s.id === selectedEmployee.id);
-      // Check if currently showing managers list
-      const isShowingManagers = attendanceEmployeeList.length > 0 && 
-        filteredManagers.length > 0 && 
-        attendanceEmployeeList.some(emp => filteredManagers.some(m => m.id === emp.id));
-      
-      if (!showAttendanceView || !selectedEmployee || !isSelectedEmployeeStaff || isShowingManagers) {
-        const firstStaff =
-          (statusFilter === 'TERMINATED'
-            ? filteredStaff.find((s) => s.isDeleted)
-            : filteredStaff.find((s) => !s.isDeleted)) || filteredStaff[0];
-        if (firstStaff) {
-          openAttendanceView(firstStaff, filteredStaff);
-        }
+    if (mainTab !== 'attendance' || filteredStaff.length === 0) return;
+
+    const isSelectedInList =
+      selectedEmployee && filteredStaff.some((s) => s.id === selectedEmployee.id);
+
+    if (!showAttendanceView || !selectedEmployee || !isSelectedInList) {
+      const firstStaff =
+        (statusFilter === 'TERMINATED'
+          ? filteredStaff.find((s) => s.isDeleted)
+          : filteredStaff.find((s) => !s.isDeleted)) || filteredStaff[0];
+      if (firstStaff) {
+        openAttendanceView(firstStaff, filteredStaff);
       }
     }
-    if (mainTab === 'attendance' && subTab === 'my-manager' && filteredManagers.length > 0) {
-      // Check if currently selected employee is a manager
-      const isSelectedEmployeeManager = selectedEmployee && filteredManagers.some(m => m.id === selectedEmployee.id);
-      // Check if currently showing staff list
-      const isShowingStaff = attendanceEmployeeList.length > 0 && 
-        filteredStaff.length > 0 && 
-        attendanceEmployeeList.some(emp => filteredStaff.some(s => s.id === emp.id));
-      
-      if (!showAttendanceView || !selectedEmployee || !isSelectedEmployeeManager || isShowingStaff) {
-        const firstManager =
-          (statusFilter === 'TERMINATED'
-            ? filteredManagers.find((m) => m.isDeleted)
-            : filteredManagers.find((m) => !m.isDeleted)) || filteredManagers[0];
-        if (firstManager) {
-          openAttendanceView(firstManager, filteredManagers);
-        }
-      }
-    }
-  }, [subTab, mainTab, filteredStaff, filteredManagers, selectedEmployee, showAttendanceView, attendanceEmployeeList, statusFilter]);
+  }, [mainTab, filteredStaff, selectedEmployee, showAttendanceView, statusFilter]);
 
   const calculateEmployeeAmount = (employeeId) => {
     // Calculate amount based on attendance (mock calculation)
@@ -1328,10 +1117,6 @@ const Attendence = () => {
     setCurrentPageStaff(1);
   }, [searchStaff]);
 
-  useEffect(() => {
-    setCurrentPageManagers(1);
-  }, [searchManager]);
-
   if (!isVsreOwner) {
     return (
       <div className="bg-gray-50 rounded-xl p-8 border-2 border-gray-200 text-center">
@@ -1349,21 +1134,11 @@ const Attendence = () => {
 
   return (
     <div className="w-full">
-      {/* Tabs */}
-      <div className="flex items-center justify-between gap-1.5 mb-3">
-        <button onClick={() => setSubTab('my-staff')} className={`flex-1 px-2 py-1 rounded-md bg-white border border-gray-200 shadow-sm transition-all text-xs ${subTab==='my-staff' ? 'border-indigo-500 bg-indigo-50' : 'hover:border-gray-300'}`}>
-          <span className="font-semibold italic text-gray-900">My Staff</span>
-        </button>
-        <button onClick={() => setSubTab('my-manager')} className={`flex-1 px-2 py-1 rounded-md bg-white border border-gray-200 shadow-sm transition-all text-xs ${subTab==='my-manager' ? 'border-indigo-500 bg-indigo-50' : 'hover:border-gray-300'}`}>
-          <span className="font-semibold italic text-gray-900">My Manager</span>
-        </button>
-      </div>
-
-      {/* Attendance Panels - My Staff */}
-      {isVsreOwner && subTab === 'my-staff' && (
+      {/* Attendance employee list */}
+      {isVsreOwner && (
         <div className="bg-gray-50 rounded-xl p-3 border-2 border-gray-200">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
-            <h3 className="text-lg font-bold text-gray-900">My Staff</h3>
+            <h3 className="text-lg font-bold text-gray-900">Attendance</h3>
             <div className="flex flex-wrap items-center gap-2">
               <EmployeeStatusFilterButton
                 value={statusFilter}
@@ -1431,20 +1206,20 @@ const Attendence = () => {
             </div>
           </div>
           {isLoadingStaff ? (
-            <div className="text-center text-gray-600 py-12 text-lg">Loading staff...</div>
+            <div className="text-center text-gray-600 py-12 text-lg">Loading employees...</div>
           ) : staffError ? (
             <div className="text-center text-red-600 py-12 text-lg">{staffError}</div>
           ) : filteredStaff.length === 0 ? (
             <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
               <p className="text-gray-600 text-lg">
                 {searchStaff.trim() || statusFilter
-                  ? 'No staff found matching your filters.'
-                  : 'No staff found.'}
+                  ? 'No employees found matching your filters.'
+                  : 'No employees found.'}
               </p>
               <p className="text-sm text-gray-500 mt-2">
                 {searchStaff.trim() || statusFilter
                   ? 'Try a different search or status filter.'
-                  : 'Staff data will appear here once records are available.'}
+                  : 'Employee data will appear here once records are available.'}
               </p>
             </div>
           ) : showAttendanceView && selectedEmployee ? (
@@ -1757,452 +1532,9 @@ const Attendence = () => {
           ) : null}
         </div>
       )}
-
-      {/* Attendance Panels - My Manager */}
-      {isVsreOwner && subTab === 'my-manager' && (
-        <div className="bg-gray-50 rounded-xl p-3 border-2 border-gray-200">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
-            <h3 className="text-lg font-bold text-gray-900">My Manager</h3>
-            <div className="flex flex-wrap items-center gap-2">
-              <EmployeeStatusFilterButton
-                value={statusFilter}
-                onChange={(next) => {
-                  setStatusFilter(next);
-                  setCurrentPageManagers(1);
-                  setCurrentPageEmployeeList(1);
-                }}
-                disabled={isLoadingManagers}
-                label="Status"
-              />
-              <div className="flex items-center gap-1">
-                <div className="relative flex items-center">
-                  <input
-                    type="text"
-                    value={searchManager}
-                    onChange={(e) => setSearchManager(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSearchManager();
-                      }
-                    }}
-                    placeholder="Search by name or mobile..."
-                    disabled={isLoadingManagers}
-                    className={`px-2.5 py-1.5 pr-8 rounded-lg border-2 border-gray-300 bg-white text-xs text-gray-900 focus:outline-none focus:border-indigo-500 w-full sm:w-56 ${isLoadingManagers ? 'opacity-60 cursor-wait' : ''}`}
-                  />
-                  {isLoadingManagers ? (
-                    <div className="absolute right-2">
-                      <svg className="animate-spin h-4 w-4 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                    </div>
-                  ) : searchManager.trim() ? (
-                    <button
-                      onClick={() => {
-                        setSearchManager('');
-                        setCurrentPageManagers(1);
-                        setCurrentPageEmployeeList(1);
-                        fetchManagers(null, false, '');
-                      }}
-                      className="absolute right-2 text-gray-400 hover:text-gray-600 transition-colors"
-                      title="Clear search"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
-                  ) : null}
-                </div>
-                <button
-                  onClick={handleSearchManager}
-                  disabled={isLoadingManagers}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    isLoadingManagers
-                      ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                      : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                  }`}
-                  title="Search"
-                >
-                  Search
-                </button>
-              </div>
-            </div>
-          </div>
-          {isLoadingManagers ? (
-            <div className="text-center text-gray-600 py-12 text-lg">Loading managers...</div>
-          ) : managersError ? (
-            <div className="text-center text-red-600 py-12 text-lg">{managersError}</div>
-          ) : filteredManagers.length === 0 ? (
-            <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
-              <p className="text-gray-600 text-lg">
-                {searchManager.trim() || statusFilter
-                  ? 'No managers found matching your filters.'
-                  : 'No managers found.'}
-              </p>
-              <p className="text-sm text-gray-500 mt-2">
-                {searchManager.trim() || statusFilter
-                  ? 'Try a different search or status filter.'
-                  : 'Manager data will appear here once records are available.'}
-              </p>
-            </div>
-          ) : showAttendanceView && selectedEmployee ? (
-            // Attendance Calendar View - Replaces the table
-            (() => {
-              const summary = getAttendanceSummary(selectedEmployee.id, attendanceCalendarMonth, true);
-              const monthDates = getMonthDates(attendanceCalendarMonth);
-              const monthName = attendanceCalendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-              const monthShort = attendanceCalendarMonth.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-              
-              return (
-                <div className="bg-white rounded-xl border-2 border-gray-300 p-6 flex gap-6">
-                  {/* Left Sidebar - Employee List */}
-                  <div className="w-64 shrink-0 border-r border-gray-200 pr-4 max-h-[80vh] flex flex-col">
-                    {/* Month Navigation */}
-                    <div className="mb-4 flex items-center justify-center gap-2">
-                      <button
-                        onClick={() => goToMonth(-1)}
-                        className="px-3 py-1 rounded hover:bg-gray-100 text-gray-700 font-semibold"
-                        disabled={isMarkingAttendance}
-                      >
-                        &lt;
-                      </button>
-                      <span className="px-4 py-1 text-gray-900 font-semibold text-sm">{monthShort}</span>
-                      <button
-                        onClick={() => goToMonth(1)}
-                        className="px-3 py-1 rounded hover:bg-gray-100 text-gray-700 font-semibold"
-                        disabled={isMarkingAttendance}
-                      >
-                        &gt;
-                      </button>
-                    </div>
-                    
-                    <div className="mb-2 flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-gray-900">Managers</h3>
-                    </div>
-                    <div className="space-y-1 flex-1 overflow-y-auto">
-                      {filteredManagers.map((emp) => {
-                        const isSelected = selectedEmployee?.id === emp.id;
-                        const isDeleted = Boolean(emp.isDeleted);
-                        const canSelect = !isDeleted || statusFilter === 'TERMINATED';
-
-                        return (
-                          <div
-                            key={emp.id}
-                            role="button"
-                            tabIndex={canSelect ? 0 : -1}
-                            aria-disabled={!canSelect}
-                            title={isDeleted ? 'Terminated employee' : emp.name}
-                            onClick={async () => {
-                              if (!canSelect) return;
-                              setSelectedEmployee(emp);
-                              setOpenDropdownDate(null);
-                              
-                              // Calculate start and end dates for the current month
-                              const year = attendanceCalendarMonth.getFullYear();
-                              const monthNum = attendanceCalendarMonth.getMonth();
-                              const startDate = `${year}-${String(monthNum + 1).padStart(2, '0')}-01`;
-                              const endDate = `${year}-${String(monthNum + 1).padStart(2, '0')}-${String(new Date(year, monthNum + 1, 0).getDate()).padStart(2, '0')}`;
-                              
-                              // Fetch attendance data from API
-                              try {
-                                const apiRecords = await fetchUserAttendance(emp.id, startDate, endDate);
-                                
-                                // Update attendance records state with API data only
-                                setAttendanceRecords((prev) => {
-                                  const updated = {
-                                    ...prev,
-                                    [emp.id]: apiRecords,
-                                  };
-                                  return updated;
-                                });
-                                
-                                // Update temporary records
-                                setTempAttendanceRecords(apiRecords);
-                              } catch (error) {
-                                // Use existing records if API fails
-                                setTempAttendanceRecords(attendanceRecords[emp.id] || {});
-                              }
-                              
-                              // Log attendance details when selecting different employee
-                              logAttendanceDetails(emp, attendanceCalendarMonth);
-                            }}
-                            onKeyDown={(e) => {
-                              if (!canSelect) return;
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                e.currentTarget.click();
-                              }
-                            }}
-                            className={`p-1.5 rounded-lg transition-colors ${
-                              isDeleted && statusFilter !== 'TERMINATED'
-                                ? 'cursor-not-allowed border-2 border-transparent bg-gray-100 opacity-50 grayscale'
-                                : isSelected
-                                  ? 'cursor-pointer bg-indigo-50 border-2 border-indigo-500'
-                                  : 'cursor-pointer bg-gray-50 border-2 border-transparent hover:bg-gray-100'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2">
-                              <img 
-                                src={emp.photo || DEFAULT_PHOTO} 
-                                alt={emp.name}
-                                className={`w-8 h-8 rounded-full object-cover ${isDeleted ? 'opacity-60' : ''}`}
-                                onError={(e) => {
-                                  e.target.src = DEFAULT_PHOTO;
-                                }}
-                              />
-                              <div className="flex-1 min-w-0">
-                                <div
-                                  className={`font-semibold text-xs truncate ${
-                                    isDeleted ? 'text-gray-400' : 'text-gray-900'
-                                  }`}
-                                >
-                                  {emp.name}
-                                </div>
-                                {isDeleted ? (
-                                  <div className="text-[10px] font-medium uppercase tracking-wide text-gray-400">
-                                    Terminated
-                                  </div>
-                                ) : null}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {/* Pagination Controls for Manager List - Server-side */}
-                    {totalCountEmployeeList > 0 && (
-                      <div className="mt-3 pt-3 border-t border-gray-200">
-                        <div className="flex items-center justify-center gap-1 flex-wrap">
-                          <button
-                            onClick={(e) => {
-                              e.preventDefault();
-                              if (previousUrlEmployeeList && !isLoadingManagers) {
-                                fetchManagers(previousUrlEmployeeList, true, searchManager);
-                              }
-                            }}
-                            disabled={!previousUrlEmployeeList || isLoadingManagers}
-                            className={`px-2 py-1 rounded text-xs font-semibold transition-colors border ${
-                              !previousUrlEmployeeList || isLoadingManagers
-                                ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed opacity-60'
-                                : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                            }`}
-                          >
-                            Prev
-                          </button>
-                          
-                          <button
-                            onClick={(e) => {
-                              e.preventDefault();
-                              if (nextUrlEmployeeList && !isLoadingManagers) {
-                                fetchManagers(nextUrlEmployeeList, true, searchManager);
-                              }
-                            }}
-                            disabled={!nextUrlEmployeeList || isLoadingManagers}
-                            className={`px-2 py-1 rounded text-xs font-semibold transition-colors border ${
-                              !nextUrlEmployeeList || isLoadingManagers
-                                ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed opacity-60'
-                                : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                            }`}
-                          >
-                            Next
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Right Content - Attendance Calendar */}
-                  <div className="flex-1 overflow-y-auto">
-                    {/* Attendance Summary - Dynamic from API */}
-                    <div className="mb-6 space-y-2">
-                      <div className="flex items-center gap-6 text-sm flex-wrap">
-                        {attendanceStatuses.map((statusItem) => {
-                          const statusValue = mapStatusCodeToStatus(statusItem.code);
-                          const count = summary[statusValue] || 0;
-                          return (
-                            <div key={statusItem.id} className="flex items-center gap-2">
-                              <span className="font-semibold text-gray-700">{statusItem.label || statusItem.code}:</span>
-                              <span className={`font-bold ${getStatusBadgeColor(statusItem.code).split(' ')[1]}`}>{count}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Daily Attendance Log */}
-                    <div className="border-t border-gray-200 pt-4">
-                      <div className="grid grid-cols-[1fr_auto] gap-4 items-start">
-                        <div className="font-semibold text-gray-900 text-sm uppercase tracking-wide">DATE</div>
-                        <div className="font-semibold text-gray-900 text-sm uppercase tracking-wide">ATTENDANCE</div>
-                      </div>
-                      <div className="mt-2 space-y-2 max-h-[400px] overflow-y-auto">
-                        {monthDates.map((date) => {
-                          const dateKey = formatDateKey(date);
-                          const status = getAttendanceStatus(selectedEmployee.id, dateKey, true);
-                          const dateStr = date.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-                          const isDropdownOpen = openDropdownDate === dateKey;
-                          const isDateAllowed = isDateAllowedForAttendance(date);
-                          
-                          return (
-                            <div key={dateKey} className="grid grid-cols-[1fr_auto] gap-4 items-center py-2 border-b border-gray-100 relative">
-                              <div className={`text-sm ${isDateAllowed ? 'text-gray-700' : 'text-gray-400'}`}>{dateStr}</div>
-                              <div className="flex items-center gap-2 dropdown-container">
-                                {/* Main status buttons (PRESENT and ABSENT) */}
-                                {mainStatuses.map((statusItem) => {
-                                  const statusValue = mapStatusCodeToStatus(statusItem.code);
-                                  const isActive = status === statusValue;
-                                  
-                                  return (
-                                    <button
-                                      key={statusItem.id}
-                                      onClick={() => {
-                                        if (!isDateAllowed) return;
-                                        if (isActive) {
-                                          unmarkAttendance(date);
-                                        } else {
-                                          markAttendance(date, statusValue);
-                                        }
-                                        setOpenDropdownDate(null);
-                                      }}
-                                      onDoubleClick={(e) => {
-                                        if (!isDateAllowed) return;
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        unmarkAttendance(date);
-                                      }}
-                                      disabled={!isDateAllowed || isMarkingAttendance}
-                                      className={`px-3 py-1 rounded text-sm font-semibold transition-colors ${
-                                        !isDateAllowed || isMarkingAttendance
-                                          ? 'bg-gray-100 text-gray-400 cursor-not-allowed opacity-50'
-                                          : getStatusColorClasses(statusItem.code, isActive)
-                                      }`}
-                                    >
-                                      {statusItem.label}
-                                    </button>
-                                  );
-                                })}
-                                
-                                {/* Dropdown for other statuses */}
-                                {dropdownStatuses.length > 0 && (
-                                  <div className="relative">
-                                    <button
-                                      onClick={() => {
-                                        if (!isDateAllowed) return;
-                                        setOpenDropdownDate(isDropdownOpen ? null : dateKey);
-                                      }}
-                                      disabled={!isDateAllowed || isMarkingAttendance}
-                                      className={`px-2 py-1 ${!isDateAllowed || isMarkingAttendance ? 'text-gray-300 cursor-not-allowed opacity-50' : isDropdownOpen ? 'text-indigo-600' : 'text-gray-500 hover:text-gray-700'}`}
-                                    >
-                                      <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                        <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                                      </svg>
-                                    </button>
-                                    {isDropdownOpen && isDateAllowed && (
-                                      <div className="absolute right-0 mt-1 w-40 bg-white border border-gray-200 rounded-lg shadow-lg z-10">
-                                        {dropdownStatuses.map((statusItem) => {
-                                          const statusValue = mapStatusCodeToStatus(statusItem.code);
-                                          const isActive = status === statusValue;
-                                          const isHalfDay = statusItem.code === 'HALF-DAY';
-                                          
-                                          return (
-                                            <button
-                                              key={statusItem.id}
-                                              onClick={() => {
-                                                markAttendance(date, statusValue);
-                                                setOpenDropdownDate(null);
-                                              }}
-                                              className={`w-full text-left px-4 py-2 text-sm hover:bg-gray-50 transition-colors ${
-                                                isActive 
-                                                  ? isHalfDay 
-                                                    ? 'bg-yellow-50 text-yellow-700 font-semibold' 
-                                                    : 'bg-blue-50 text-blue-700 font-semibold'
-                                                  : 'text-gray-700'
-                                              }`}
-                                            >
-                                              {statusItem.code === 'HALF-DAY' ? 'Half-day' : statusItem.code === 'PAID-LEAVE' ? 'Paid Leave' : statusItem.label}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-                                
-                                {/* Show label for dropdown statuses when active */}
-                                {dropdownStatuses.some(s => mapStatusCodeToStatus(s.code) === status) && (
-                                  (() => {
-                                    const activeStatus = dropdownStatuses.find(s => mapStatusCodeToStatus(s.code) === status);
-                                    return (
-                                      <span className={`px-2 py-1 rounded text-xs font-semibold ${
-                                        getStatusBadgeColor(activeStatus?.code)
-                                      }`}>
-                                        {activeStatus?.label || status}
-                                      </span>
-                                    );
-                                  })()
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()
-          ) : null}
-        </div>
-      )}
-
-      {isVsreOwner && subTab === 'reports' && (
-        <div className="bg-gray-50 rounded-xl p-6 border-2 border-gray-200">
-          <h3 className="text-xl font-bold text-gray-900 mb-6">Attendance Reports</h3>
-          <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
-            <p className="text-gray-600 text-lg">Attendance reports functionality will be available here.</p>
-            <p className="text-sm text-gray-500 mt-2">Generate and view attendance reports, summaries, and analytics.</p>
-          </div>
-        </div>
-      )}
-
-
-      {/* Details Panels */}
-      {isVsreOwner && mainTab === 'details' && subTab === 'my' && (
-        <div className="bg-gray-50 rounded-xl p-6 border-2 border-gray-200">
-          <h3 className="text-xl font-bold text-gray-900 mb-6">My Details</h3>
-          <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
-            <p className="text-gray-600 text-lg">No details records found.</p>
-            <p className="text-sm text-gray-500 mt-2">Details data will appear here once records are available.</p>
-          </div>
-        </div>
-      )}
-
-      {isVsreOwner && mainTab === 'details' && subTab === 'add' && (
-        <div className="bg-gray-50 rounded-xl p-6 border-2 border-gray-200">
-          <h3 className="text-xl font-bold text-gray-900 mb-6">Add Details</h3>
-          <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
-            <p className="text-gray-600 text-lg">Add details functionality will be available here.</p>
-            <p className="text-sm text-gray-500 mt-2">Create and manage detailed records.</p>
-          </div>
-        </div>
-      )}
-
-      {isVsreOwner && mainTab === 'details' && subTab === 'reports' && (
-        <div className="bg-gray-50 rounded-xl p-6 border-2 border-gray-200">
-          <h3 className="text-xl font-bold text-gray-900 mb-6">Details Reports</h3>
-          <div className="bg-white rounded-xl p-8 border-2 border-gray-200 text-center">
-            <p className="text-gray-600 text-lg">Details reports functionality will be available here.</p>
-            <p className="text-sm text-gray-500 mt-2">Generate and view detailed reports, summaries, and analytics.</p>
-          </div>
-        </div>
-      )}
-
-
-      {/* Old Attendance Calendar View - Removed (now inline in panels) */}
-      
     </div>
   );
 };
 
 export default Attendence;
+

@@ -40,7 +40,7 @@ const COLUMN_LABELS = {
   reference: 'Reference',
   is_mapped: 'Is Mapped',
   invoice: 'Invoice',
-  patient: 'Patient',
+  patient: 'Patient Id',
   created_at: 'Created At',
   updated_at: 'Updated At',
   mapping_meta: 'Mapping Meta',
@@ -314,6 +314,66 @@ const sumAmountsFromApi = (rows) => {
   return `${sign}${whole}.${frac}`;
 };
 
+/** Flatten nested patient/invoice so table cells are scalars. */
+const normalizePaymentRow = (row = {}) => {
+  const patient = row.patient && typeof row.patient === 'object' ? row.patient : null;
+  const invoice = row.invoice && typeof row.invoice === 'object' ? row.invoice : null;
+  const patientId =
+    patient?.id ??
+    patient?.patient_id ??
+    (typeof row.patient === 'number' || typeof row.patient === 'string' ? row.patient : null) ??
+    row.patient_id ??
+    null;
+  const patientName = row.patient_name || patient?.name || null;
+  const patientPhone =
+    row.patient_phone_number ||
+    row.patient_phone ||
+    patient?.phone ||
+    patient?.mobile ||
+    patient?.mobile_number ||
+    null;
+  return {
+    ...row,
+    patient_name: patientName,
+    patient_phone_number: patientPhone,
+    invoice_status: row.invoice_status || invoice?.status || null,
+    total_amount: row.total_amount ?? invoice?.total_amount ?? null,
+    remaining_amount: row.remaining_amount ?? invoice?.remaining_amount ?? null,
+    patient: patientId,
+    invoice: invoice?.id ?? invoice?.invoice_number ?? row.invoice,
+  };
+};
+
+const extractPaymentRows = (data) => {
+  const raw = Array.isArray(data?.results)
+    ? data.results
+    : Array.isArray(data?.result)
+      ? data.result
+      : Array.isArray(data)
+        ? data
+        : [];
+  return raw.map(normalizePaymentRow);
+};
+
+const pickSummaryAmount = (data) => {
+  if (!data || typeof data !== 'object') return null;
+  const candidates = [
+    data.total_amount,
+    data.paid_amount,
+    data.amount_total,
+    data.total_paid,
+    data.sum,
+    data.total,
+    data.amount,
+  ];
+  for (const value of candidates) {
+    if (value == null || value === '') continue;
+    const raw = String(value).trim();
+    if (/^-?\d+(\.\d+)?$/.test(raw)) return raw;
+  }
+  return null;
+};
+
 const readCellValue = (payment, columnId) => {
   const value = payment?.[columnId];
   if (DATE_COLUMNS.has(columnId)) return formatDateTime(value);
@@ -342,6 +402,17 @@ const CELL_PAD = 'px-1.5 py-1 sm:px-2 sm:py-1.5';
 
 const renderTableCellContent = (payment, colId) => {
   const raw = payment?.[colId];
+
+  // Never mount raw objects as React children (billing nests patient/invoice/address).
+  if (raw != null && typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date)) {
+    if (colId === 'patient') {
+      return readValue(raw.name || raw.id || raw.patient_id);
+    }
+    if (colId === 'invoice') {
+      return readValue(raw.invoice_number || raw.id);
+    }
+    return <span className="text-slate-400">-</span>;
+  }
 
   if (colId === 'is_mapped') {
     const on = raw === true;
@@ -527,41 +598,21 @@ const MonthlyPayments = () => {
     ]
   );
 
-  /** Same filters as the table, always paged at API max — used to sum amount for the full period. */
-  const buildPeriodAmountRequestUrl = useCallback(
-    (href = null) => {
-      const resolved = href
-        ? resolveRequestUrl(href, baseUrl)
-        : (() => {
-            if (!baseUrl) return null;
-            const url = new URL(`${baseUrl}/api/billing/payments/`);
-            url.searchParams.set('paid_date__year', String(paidYear));
-            if (!showAllMonths) {
-              url.searchParams.set('paid_date__month', String(paidMonth));
-            }
-            return url.toString();
-          })();
-      if (!resolved) return null;
-      try {
-        const url = new URL(resolved);
-        url.searchParams.set('page_size', String(API_MAX_PAGE_SIZE));
-        return applyListFilters(url.toString(), {
-          searchTerm: appliedSearch,
-          mappedFilter,
-          invoiceStatus: invoiceStatusFilter,
-          ordering: listOrdering,
-        });
-      } catch {
-        return applyListFilters(resolved, {
-          searchTerm: appliedSearch,
-          mappedFilter,
-          invoiceStatus: invoiceStatusFilter,
-          ordering: listOrdering,
-        });
-      }
-    },
-    [baseUrl, paidMonth, paidYear, showAllMonths, appliedSearch, mappedFilter, invoiceStatusFilter, listOrdering]
-  );
+  /** One-shot period total — avoids paging every payment row. */
+  const buildPaymentsSummaryUrl = useCallback(() => {
+    if (!baseUrl) return null;
+    const url = new URL(`${baseUrl}/api/billing/payments/summary/`);
+    url.searchParams.set('paid_date__year', String(paidYear));
+    if (!showAllMonths) {
+      url.searchParams.set('paid_date__month', String(paidMonth));
+    }
+    return applyListFilters(url.toString(), {
+      searchTerm: appliedSearch,
+      mappedFilter,
+      invoiceStatus: invoiceStatusFilter,
+      ordering: '',
+    });
+  }, [baseUrl, paidMonth, paidYear, showAllMonths, appliedSearch, mappedFilter, invoiceStatusFilter]);
 
   const applySearch = useCallback(() => {
     setAppliedSearch(searchInput.trim());
@@ -572,6 +623,8 @@ const MonthlyPayments = () => {
     setAppliedSearch('');
   }, []);
 
+  const listFetchSeqRef = useRef(0);
+
   const fetchPayments = async (requestUrl, isPageNav = false) => {
     const token = localStorage.getItem('access_token');
     if (!token) {
@@ -580,6 +633,7 @@ const MonthlyPayments = () => {
       return;
     }
 
+    const seq = ++listFetchSeqRef.current;
     if (isPageNav) {
       setIsLoadingMore(true);
     } else {
@@ -589,21 +643,27 @@ const MonthlyPayments = () => {
 
     try {
       if (isAllPageSize) {
+        // Cap pages so month changes cannot spawn unbounded requests.
+        const MAX_ALL_PAGES = 20;
         let nextRequestUrl = buildPaymentsRequestUrl();
         const allRows = [];
         let total = 0;
+        let pages = 0;
 
-        while (nextRequestUrl) {
+        while (nextRequestUrl && pages < MAX_ALL_PAGES) {
+          pages += 1;
           const response = await axios.get(nextRequestUrl, {
             headers: { Authorization: `Bearer ${token}` },
           });
+          if (seq !== listFetchSeqRef.current) return;
           const data = response.data || {};
-          const rows = Array.isArray(data.results) ? data.results : [];
+          const rows = extractPaymentRows(data);
           allRows.push(...rows);
           total = Number(data.count ?? 0) || total;
           nextRequestUrl = data.next ? buildPaymentsRequestUrl(data.next) : null;
         }
 
+        if (seq !== listFetchSeqRef.current) return;
         setPayments(allRows);
         syncColumnsFromRecords(allRows, setColumnOrder, setColumnVisibility);
         totalCountRef.current = total;
@@ -621,8 +681,9 @@ const MonthlyPayments = () => {
       const response = await axios.get(requestUrl, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (seq !== listFetchSeqRef.current) return;
       const data = response.data || {};
-      const rows = Array.isArray(data.results) ? data.results : [];
+      const rows = extractPaymentRows(data);
       setPayments(rows);
       syncColumnsFromRecords(rows, setColumnOrder, setColumnVisibility);
       const total = Number(data.count ?? 0) || 0;
@@ -635,12 +696,15 @@ const MonthlyPayments = () => {
         count: total,
       });
     } catch (err) {
+      if (seq !== listFetchSeqRef.current) return;
       console.error('Monthly payments load error:', err);
       setError(formatApiError(err));
       setPayments([]);
     } finally {
-      setIsLoading(false);
-      setIsLoadingMore(false);
+      if (seq === listFetchSeqRef.current) {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
     }
   };
 
@@ -651,6 +715,7 @@ const MonthlyPayments = () => {
     }
     const requestUrl = buildPaymentsRequestUrl();
     if (requestUrl) fetchPayments(requestUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchPayments uses latest builders via closure
   }, [baseUrl, paidMonth, paidYear, pageSize, isAllPageSize, showAllMonths, appliedSearch, mappedFilter, invoiceStatusFilter, listOrdering, buildPaymentsRequestUrl]);
 
   useEffect(() => {
@@ -659,27 +724,19 @@ const MonthlyPayments = () => {
     const token = localStorage.getItem('access_token');
     if (!token) return;
 
+    const summaryUrl = buildPaymentsSummaryUrl();
+    if (!summaryUrl) return;
+
     let cancelled = false;
     setIsLoadingPeriodTotal(true);
 
     const fetchPeriodTotalAmount = async () => {
       try {
-        let nextRequestUrl = buildPeriodAmountRequestUrl();
-        const allRows = [];
-
-        while (nextRequestUrl && !cancelled) {
-          const response = await axios.get(nextRequestUrl, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          const data = response.data || {};
-          const rows = Array.isArray(data.results) ? data.results : [];
-          allRows.push(...rows);
-          nextRequestUrl = data.next ? buildPeriodAmountRequestUrl(data.next) : null;
-        }
-
-        if (!cancelled) {
-          setPeriodTotalAmount(sumAmountsFromApi(allRows));
-        }
+        const { data } = await axios.get(summaryUrl, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (cancelled) return;
+        setPeriodTotalAmount(pickSummaryAmount(data));
       } catch (err) {
         console.error('Monthly payments period total error:', err);
         if (!cancelled) setPeriodTotalAmount(null);
@@ -692,7 +749,7 @@ const MonthlyPayments = () => {
     return () => {
       cancelled = true;
     };
-  }, [baseUrl, paidMonth, paidYear, showAllMonths, appliedSearch, mappedFilter, invoiceStatusFilter, listOrdering, isAllPageSize, buildPeriodAmountRequestUrl]);
+  }, [baseUrl, isAllPageSize, buildPaymentsSummaryUrl]);
 
   useEffect(() => {
     if (!showColumnChooser) return;

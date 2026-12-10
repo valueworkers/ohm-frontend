@@ -77,42 +77,53 @@ export const buildShiftBody = (form = {}) => ({
   is_active: form.is_active !== false,
 })
 
-/** GET /api/shifts/ */
+/** GET /api/auth/shifts/ */
 export const fetchShifts = async (tenantSlug, { page = 1, pageSize = 100 } = {}) => {
-  const { data } = await api.get('api/shifts/', {
+  const { data } = await api.get('api/auth/shifts/', {
     params: { page, page_size: pageSize },
     ...tenantOpts(tenantSlug),
   })
   return asList(data).map(normalizeShift)
 }
 
-/** GET /api/shifts/:id/ */
+/** GET /api/auth/shifts/:id/ */
 export const fetchShift = async (tenantSlug, shiftId) => {
   const id = requireId(shiftId, 'Shift')
-  const { data } = await api.get(`api/shifts/${id}/`, tenantOpts(tenantSlug))
+  const { data } = await api.get(`api/auth/shifts/${id}/`, tenantOpts(tenantSlug))
   return normalizeShift(unwrap(data))
 }
 
-/** POST /api/shifts/ */
+/** POST /api/auth/shifts/ */
 export const createShift = async (tenantSlug, form) => {
-  const { data } = await api.post('api/shifts/', buildShiftBody(form), tenantOpts(tenantSlug))
+  const { data } = await api.post('api/auth/shifts/', buildShiftBody(form), tenantOpts(tenantSlug))
   return normalizeShift(unwrap(data))
 }
 
-/** PATCH /api/shifts/:id/ */
+/** PATCH /api/auth/shifts/:id/ */
 export const updateShift = async (tenantSlug, shiftId, form) => {
   const id = requireId(shiftId, 'Shift')
   const { data } = await api.patch(
-    `api/shifts/${id}/`,
+    `api/auth/shifts/${id}/`,
     buildShiftBody(form),
     tenantOpts(tenantSlug),
   )
   return normalizeShift(unwrap(data))
 }
 
-/** DELETE /api/shifts/:id/ */
+/** PUT /api/auth/shifts/:id/ */
+export const replaceShift = async (tenantSlug, shiftId, form) => {
+  const id = requireId(shiftId, 'Shift')
+  const { data } = await api.put(
+    `api/auth/shifts/${id}/`,
+    buildShiftBody(form),
+    tenantOpts(tenantSlug),
+  )
+  return normalizeShift(unwrap(data))
+}
+
+/** DELETE /api/auth/shifts/:id/ */
 export const deleteShift = async (tenantSlug, shiftId) => {
   const id = requireId(shiftId, 'Shift')
-  await api.delete(`api/shifts/${id}/`, tenantOpts(tenantSlug))
+  await api.delete(`api/auth/shifts/${id}/`, tenantOpts(tenantSlug))
   return { id }
 }

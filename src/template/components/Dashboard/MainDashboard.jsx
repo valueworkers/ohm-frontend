@@ -11,38 +11,36 @@ const StaffForHire = lazy(() => import('./StaffForHire'));
 const BookingDashboard = lazy(() => import('./BookingDashboard'));
 const Analytics = lazy(() => import('./Analytics'));
 const Reminders = lazy(() => import('./Reminders'));
-const Notifications = lazy(() => import('./Notifications'));
 const StaffSchedule = lazy(() => import('./StaffSchedule'));
 const Attendence = lazy(() => import('./Attendence'));
 const AttendanceMaster = lazy(() => import('./AttendanceMaster'));
 const PaymentMaster = lazy(() => import('./PaymentMaster'));
 const UnmappedPayments = lazy(() => import('./UnmappedPayments'));
 const Kpis = lazy(() => import('./Kpis'));
-const Wallet = lazy(() => import('./Wallet'));
 const CustomerPayment = lazy(() => import('./CustomerPayment'));
 const Lobby = lazy(() => import('./LobbyPending'));
 const EMR = lazy(() => import('./ERM'));
 const CustomerMaster = lazy(() => import('./CustomerMaster'));
-// const CustomerAnalytics = lazy(() => import('./CustomerAnalytics'));
 const Invoices = lazy(() => import('./Invoices'));
 const PayrollWrapper = lazy(() => import('./PayrollWrapper'));
 const TransactionWrapper = lazy(() => import('./TransactionWrapper'));
-const LocationPackage = lazy(() => import('./LocationPackage')); // Disabled for now; will use later
+const LocationPackage = lazy(() => import('./LocationPackage'));
 const N8nTemplates = lazy(() => import('./N8nTemplates'));
 
+/** Shared ops sidebar order per `.cursor/rules/dashboard.mdc` (1–7). */
 const sidebarItems = [
   { key: 'venues', label: <><span className="font-semibold">Venues</span></>, component: VenuesDashboard },
   { key: 'services', label: <><span className="font-semibold">Services</span></>, component: ServiceDashboard },
   { key: 'resources', label: <><span className="font-semibold">Resources</span></>, component: ResourcesDashboard },
   { key: 'emr', label: <><span className="font-semibold">Document Manager</span></>, component: EMR },
   { key: 'analytics', label: <><span className="font-semibold">Analytics</span></>, component: null, hasDropdown: true },
-  { key: 'manage-customer', label: <><span className="font-semibold">Manage Customer</span></>, component: null, hasDropdown: true },
   { key: 'manage-staff', label: <><span className="font-semibold">Manage Staff</span></>, component: null, hasDropdown: true },
-  { key: 'location-package', label: <><span className="font-semibold">Location & Package</span></>, component: LocationPackage },
+  { key: 'manage-customer', label: <><span className="font-semibold">Manage Customer</span></>, component: null, hasDropdown: true },
 ];
 
-/** Extra items only for tenant admin / owner. */
+/** Owner-only items (doc §8–9). */
 const ownerOnlyItems = [
+  { key: 'location-package', label: <><span className="font-semibold">Location & Package</span></>, component: LocationPackage },
   { key: 'n8n-templates', label: <><span className="font-semibold">N8N Templates</span></>, component: N8nTemplates },
 ];
 
@@ -75,7 +73,7 @@ const MainDashboard = () => {
   const [manageCustomerDropdown, setManageCustomerDropdown] = useState(false);
   const [selectedCustomerType, setSelectedCustomerType] = useState(null); // 'customer-master' | 'booking' | 'customer-payment' | 'invoices' | 'lobby' | null
   const [analyticsDropdown, setAnalyticsDropdown] = useState(false);
-  const [selectedAnalyticsType, setSelectedAnalyticsType] = useState(null); // 'attendance-master' | 'payment-master' | 'unmapped-payments' | 'kpi' | 'wallet' | 'reminders' | 'notifications' | null
+  const [selectedAnalyticsType, setSelectedAnalyticsType] = useState(null); // 'attendance-master' | 'reminders' | 'payment-master' | 'unmapped-payments' | 'kpi' | null
   const customerUser = isCustomer(authUser);
 
   useEffect(() => {
@@ -139,10 +137,7 @@ const MainDashboard = () => {
     }
     if (userType === USER_TYPES.VSRE_STAFF) {
       const base = sidebarItems.filter(
-        (item) =>
-          item.key !== 'manage-staff' &&
-          item.key !== 'manage-customer' &&
-          item.key !== 'location-package'
+        (item) => item.key !== 'manage-staff' && item.key !== 'manage-customer'
       );
       return [...base, staffOnlyItem];
     }
@@ -198,17 +193,18 @@ const MainDashboard = () => {
       setSelectedCustomerType(sectionParam);
     } else if (
       sectionParam === 'attendance-master' ||
+      sectionParam === 'reminders' ||
       sectionParam === 'payment-master' ||
       sectionParam === 'unmapped-payments' ||
-      sectionParam === 'kpi' ||
-      sectionParam === 'wallet' ||
-      sectionParam === 'reminders' ||
-      sectionParam === 'notifications'
-      // || sectionParam === 'customer-analytics'
+      sectionParam === 'kpi'
     ) {
       setSelected('analytics');
       setSelectedAnalyticsType(sectionParam);
-    } else if (sectionParam === 'patient-master-analytics') {
+    } else if (
+      sectionParam === 'patient-master-analytics' ||
+      sectionParam === 'wallet' ||
+      sectionParam === 'notifications'
+    ) {
       setSelected('analytics');
       setSelectedAnalyticsType('attendance-master');
       navigate(`/dashboard?section=attendance-master`, { replace: true });
@@ -270,13 +266,10 @@ const MainDashboard = () => {
     }
     const analyticsSections = new Set([
       'attendance-master',
+      'reminders',
       'payment-master',
       'unmapped-payments',
       'kpi',
-      'wallet',
-      'reminders',
-      'notifications',
-      // 'customer-analytics',
     ]);
 
     // Reset selectedAnalyticsType if not on analytics
@@ -330,13 +323,10 @@ const MainDashboard = () => {
         return Analytics;
       }
       if (selectedAnalyticsType === 'attendance-master') return AttendanceMaster;
+      if (selectedAnalyticsType === 'reminders') return Reminders;
       if (selectedAnalyticsType === 'payment-master') return PaymentMaster;
       if (selectedAnalyticsType === 'unmapped-payments') return UnmappedPayments;
       if (selectedAnalyticsType === 'kpi') return Kpis;
-      if (selectedAnalyticsType === 'wallet') return Wallet;
-      if (selectedAnalyticsType === 'reminders') return Reminders;
-      if (selectedAnalyticsType === 'notifications') return Notifications;
-      // if (selectedAnalyticsType === 'customer-analytics') return CustomerAnalytics;
       return Analytics;
     }
     return filteredSidebarItems.find(item => item.key === selected)?.component || (() => null);
@@ -691,57 +681,6 @@ const MainDashboard = () => {
                           >
                             KPI
                           </button>
-                          {/* <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelected('analytics');
-                              setSelectedAnalyticsType('wallet');
-                              setAnalyticsDropdown(false);
-                              navigate(`/dashboard?section=wallet`, { replace: true });
-                            }}
-                            className={
-                              'w-full text-left px-3 py-0.5 rounded-lg text-xs focus:outline-none transition-all ' +
-                              (selectedAnalyticsType === 'wallet'
-                                ? 'font-semibold bg-indigo-50 text-indigo-700 border-l-2 border-indigo-400'
-                                : 'font-normal text-gray-600 hover:bg-gray-50')
-                            }
-                          >
-                            Wallet
-                          </button> */}
-                          {/* <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelected('analytics');
-                              setSelectedAnalyticsType('customer-analytics');
-                              setAnalyticsDropdown(false);
-                              navigate(`/dashboard?section=customer-analytics`, { replace: true });
-                            }}
-                            className={
-                              'w-full text-left px-3 py-0.5 rounded-lg text-xs focus:outline-none transition-all ' +
-                              (selectedAnalyticsType === 'customer-analytics'
-                                ? 'font-semibold bg-indigo-50 text-indigo-700 border-l-2 border-indigo-400'
-                                : 'font-normal text-gray-600 hover:bg-gray-50')
-                            }
-                          >
-                            Customer Analytics
-                          </button> */}
-                          {/* <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelected('analytics');
-                              setSelectedAnalyticsType('notifications');
-                              setAnalyticsDropdown(false);
-                              navigate(`/dashboard?section=notifications`, { replace: true });
-                            }}
-                            className={
-                              'w-full text-left px-3 py-0.5 rounded-lg text-xs focus:outline-none transition-all ' +
-                              (selectedAnalyticsType === 'notifications'
-                                ? 'font-semibold bg-indigo-50 text-indigo-700 border-l-2 border-indigo-400'
-                                : 'font-normal text-gray-600 hover:bg-gray-50')
-                            }
-                          >
-                            Notifications
-                          </button> */}
                         </div>
                       )}
                     </div>

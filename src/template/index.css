@@ -11,15 +11,16 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Override platform body (1.125rem) so rem/Tailwind scale stays at 16px. */
+/* Slightly denser than 16px so admin tables/toolbars match dashboard.mdc. */
 html {
-  font-size: 16px;
+  font-size: 15px;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  font-size: 16px;
+  font-family: 'Inter', system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-size: 15px;
   line-height: 1.5;
   background-color: #f8fafc;
 }
@@ -66,9 +67,53 @@ html, body {
   }
 }
 
+@keyframes homeSocialPop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes homeSocialFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.hero-social-icon,
+.home-social-icon {
+  color: #fff;
+  animation: homeSocialPop 0.4s ease-out both;
+}
+
+.hero-social-float,
+.home-social-float {
+  animation: homeSocialFloat 2.4s ease-in-out infinite;
+}
+
+.book-care-modal-enter {
+  animation: fadeScaleIn 0.22s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .motion-safe\:animate-\[fadeSlideIn_0\.28s_ease-out_both\],
   .motion-safe\:animate-\[fadeScaleIn_0\.22s_ease-out\] {
+    animation: none !important;
+  }
+
+  .hero-social-icon,
+  .home-social-icon,
+  .hero-social-float,
+  .home-social-float,
+  .book-care-modal-enter {
     animation: none !important;
   }
 }

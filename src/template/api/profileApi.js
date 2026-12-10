@@ -6,6 +6,7 @@ function unwrap(data) {
 }
 
 export function normalizeProfile(raw) {
+  const root = raw && typeof raw === 'object' ? raw : {}
   const user = unwrap(raw)
   const fullName =
     user.full_name ||
@@ -21,8 +22,15 @@ export function normalizeProfile(raw) {
     phone: user.phone || user.mobile_number || '',
     mobile_number: user.mobile_number || user.phone || '',
     address: user.address || '',
+    instagram: root.instagram || user.instagram || '',
+    twitter: root.twitter || user.twitter || '',
+    linkedin: root.linkedin || user.linkedin || '',
     profile_pic:
-      user.profile_pic || user.avatar || user.profile_picture || null,
+      root.profile_pic ||
+      user.profile_pic ||
+      user.avatar ||
+      user.profile_picture ||
+      null,
     raw: user,
   }
 }
@@ -52,7 +60,7 @@ export async function getMyProfile() {
 
 /**
  * PUT /api/auth/profile/ — Accounts → Profile
- * Accepts either full_name/phone or first/middle/last + mobile_number.
+ * Accepts JSON fields, or FormData when profilePicFile is provided.
  */
 export async function updateMyProfile(payload = {}) {
   const names =
@@ -64,23 +72,38 @@ export async function updateMyProfile(payload = {}) {
         }
       : splitFullName(payload.full_name)
 
-  const body = {
+  const fields = {
     ...names,
     email: String(payload.email || '').trim(),
-    mobile_number: String(
-      payload.mobile_number || payload.phone || ''
-    ).trim(),
+    mobile_number: String(payload.mobile_number || payload.phone || '').trim(),
   }
 
-  if (payload.address != null) body.address = String(payload.address || '').trim()
-  if (payload.instagram != null) body.instagram = String(payload.instagram || '').trim()
-  if (payload.twitter != null) body.twitter = String(payload.twitter || '').trim()
-  if (payload.linkedin != null) body.linkedin = String(payload.linkedin || '').trim()
+  if (payload.address != null) fields.address = String(payload.address || '').trim()
+  if (payload.instagram != null) fields.instagram = String(payload.instagram || '').trim()
+  if (payload.twitter != null) fields.twitter = String(payload.twitter || '').trim()
+  if (payload.linkedin != null) fields.linkedin = String(payload.linkedin || '').trim()
+
+  const hasFile =
+    typeof File !== 'undefined' && payload.profilePicFile instanceof File
+
+  if (hasFile) {
+    const formData = new FormData()
+    Object.entries(fields).forEach(([key, value]) => {
+      formData.append(key, value ?? '')
+    })
+    formData.append('profile_pic', payload.profilePicFile)
+    const data = await apiRequest('api/auth/profile/', {
+      auth: true,
+      method: 'PUT',
+      body: formData,
+    })
+    return normalizeProfile(data)
+  }
 
   const data = await apiRequest('api/auth/profile/', {
     auth: true,
     method: 'PUT',
-    body: JSON.stringify(body),
+    body: JSON.stringify(fields),
   })
   return normalizeProfile(data)
 }

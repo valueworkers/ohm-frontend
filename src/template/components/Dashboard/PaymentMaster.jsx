@@ -1,6 +1,10 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
+import {
+  fetchAnalyticsInvoices,
+  normalizeAnalyticsInvoiceStatus,
+} from "../../api/paymentMaster";
 
 /** Readable message from axios error (Django may return detail as string, array, or object). */
 function formatApiError(err) {
@@ -115,7 +119,6 @@ function resolvePaginatedUrl(pageUrl, root) {
   return `${r}${path}`;
 }
 
-const ANALYSIS_INVOICES_PATH = "/api/analytics/invoices/";
 const BOOKING_TYPE_FILTER_PARAM = "secondary_order__primary_order__booking_type";
 const BOOKING_TYPE_FILTER_OPTIONS = [
   { value: "", label: "All locations" },
@@ -170,28 +173,6 @@ function flattenInvoiceDetailResults(results) {
     if (inv) out.push(inv);
   }
   return out;
-}
-
-function buildAnalysisInvoiceQueryParams({
-  status,
-  year,
-  month,
-  yearType,
-  bookingType,
-  page = 1,
-}) {
-  const params = {
-    year,
-    page,
-  };
-  if (yearType) params.year_type = yearType;
-  if (month != null && month !== "") params.month = month;
-  if (status) params.status = status;
-  const booking = String(bookingType || "").trim().toUpperCase();
-  if (booking === "IN_HOUSE" || booking === "CLIENT_SIDE") {
-    params[BOOKING_TYPE_FILTER_PARAM] = booking;
-  }
-  return params;
 }
 
 function withAnalysisBookingTypeFilter(requestUrl, bookingTypeFilter) {
@@ -2218,7 +2199,9 @@ export default function PaymentMaster() {
   const [isModesLoading, setIsModesLoading] = useState(false);
   const [modesError, setModesError] = useState("");
   const [modesFetchKey, setModesFetchKey] = useState(0);
-  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState("PARTIALLY_PAID");
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState(() =>
+    normalizeAnalyticsInvoiceStatus("PARTIALLY_PAID")
+  );
   const [invoiceBookingTypeFilter, setInvoiceBookingTypeFilter] = useState("");
   const [invoiceStatusCounts, setInvoiceStatusCounts] = useState({ PARTIALLY_PAID: null, UNPAID: null });
   const [isInvoiceStatusCountsLoading, setIsInvoiceStatusCountsLoading] = useState(false);
@@ -2746,15 +2729,13 @@ export default function PaymentMaster() {
   useEffect(() => {
     if (activeTab !== "monthly" || !invoiceCountsScopeKey) return;
 
-    const root = baseUrl();
-    const accessToken = localStorage.getItem("access_token");
     const scope = getInvoiceQueryScope();
-    if (!root || !accessToken || !scope) {
+    if (!scope) {
       setInvoiceStatusCounts({ PARTIALLY_PAID: null, UNPAID: null });
       return;
     }
 
-    const controller = new AbortController();
+    let cancelled = false;
     const requestId = invoiceCountsRequestIdRef.current + 1;
     invoiceCountsRequestIdRef.current = requestId;
     setIsInvoiceStatusCountsLoading(true);
@@ -2765,43 +2746,38 @@ export default function PaymentMaster() {
         const results = await Promise.all(
           statuses.map(async (status) => {
             try {
-              const res = await axios.get(`${root}${ANALYSIS_INVOICES_PATH}`, {
-                headers: { Authorization: `Bearer ${accessToken}` },
-                params: buildAnalysisInvoiceQueryParams({
-                  status,
-                  year: scope.year,
-                  month: scope.month,
-                  yearType: scope.yearType,
-                  bookingType: invoiceBookingTypeFilter,
-                  page: 1,
-                }),
-                signal: controller.signal,
+              const data = await fetchAnalyticsInvoices(null, {
+                status,
+                year: scope.year,
+                month: scope.month,
+                yearType: scope.yearType,
+                bookingType: invoiceBookingTypeFilter,
+                page: 1,
+                pageSize: 1,
+                ordering: "-issue_date",
               });
-              const pag = parseInvoiceListPaginationPayload(res.data || {});
+              const pag = parseInvoiceListPaginationPayload(data || {});
               const count = Number.isFinite(pag.count) ? pag.count : null;
               return [status, count];
-            } catch (err) {
-              if (axios.isCancel(err) || err?.code === "ERR_CANCELED" || err?.name === "CanceledError") {
-                return [status, null];
-              }
+            } catch {
               return [status, null];
             }
           })
         );
-        if (requestId !== invoiceCountsRequestIdRef.current) return;
+        if (cancelled || requestId !== invoiceCountsRequestIdRef.current) return;
         setInvoiceStatusCounts({
           PARTIALLY_PAID: results.find(([k]) => k === "PARTIALLY_PAID")?.[1] ?? null,
           UNPAID: results.find(([k]) => k === "UNPAID")?.[1] ?? null,
         });
       } finally {
-        if (requestId === invoiceCountsRequestIdRef.current) {
+        if (!cancelled && requestId === invoiceCountsRequestIdRef.current) {
           setIsInvoiceStatusCountsLoading(false);
         }
       }
     })();
 
     return () => {
-      controller.abort();
+      cancelled = true;
     };
   }, [activeTab, invoiceCountsScopeKey, getInvoiceQueryScope, invoiceBookingTypeFilter]);
 
@@ -2814,12 +2790,6 @@ export default function PaymentMaster() {
     const page = Number(normalizedOpts?.page) > 0 ? Number(normalizedOpts.page) : 1;
 
     const root = baseUrl();
-    if (!root) {
-      setInvoiceDetailsError("Missing VITE_BASEURL_CARE in .env — restart dev server after fixing.");
-      setInvoiceDetailsItems([]);
-      setIsInvoiceDetailsOpen(true);
-      return;
-    }
     const accessToken = localStorage.getItem("access_token");
     if (!accessToken) {
       setInvoiceDetailsError("Authorization token missing. Please log in again.");
@@ -2848,8 +2818,14 @@ export default function PaymentMaster() {
     const requestId = invoiceDetailsRequestIdRef.current + 1;
     invoiceDetailsRequestIdRef.current = requestId;
     try {
-      let res;
+      let data;
       if (pageUrl) {
+        if (!root) {
+          setInvoiceDetailsError("Missing VITE_BASEURL_CARE in .env — restart dev server after fixing.");
+          setInvoiceDetailsItems([]);
+          setIsInvoiceDetailsLoading(false);
+          return;
+        }
         const abs = resolvePaginatedUrl(pageUrl, root);
         if (!abs) {
           setInvoiceDetailsError("Invalid pagination link.");
@@ -2858,24 +2834,23 @@ export default function PaymentMaster() {
           return;
         }
         const filteredUrl = withAnalysisBookingTypeFilter(abs, invoiceBookingTypeFilter);
-        res = await axios.get(filteredUrl || abs, {
+        const res = await axios.get(filteredUrl || abs, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
+        data = res.data || {};
       } else {
-        const url = `${root}${ANALYSIS_INVOICES_PATH}`;
-        res = await axios.get(url, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          params: buildAnalysisInvoiceQueryParams({
+        data =
+          (await fetchAnalyticsInvoices(null, {
             status: invoiceStatusFilter,
             year: invoiceScope.year,
             month: invoiceScope.month,
             yearType: invoiceScope.yearType,
             bookingType: invoiceBookingTypeFilter,
             page,
-          }),
-        });
+            pageSize: 20,
+            ordering: "-issue_date",
+          })) || {};
       }
-      const data = res.data || {};
       const items = Array.isArray(data.results) ? data.results : [];
       const pag = parseInvoiceListPaginationPayload(data);
       let totalPages = Math.max(1, pag.totalPages || Number(data.total_pages) || 1);
@@ -3050,7 +3025,9 @@ export default function PaymentMaster() {
               onShowDetails={loadPendingInvoiceDetails}
               isDetailsLoading={isInvoiceDetailsLoading}
               detailsStatus={invoiceStatusFilter}
-              onDetailsStatusChange={setInvoiceStatusFilter}
+              onDetailsStatusChange={(value) =>
+                setInvoiceStatusFilter(normalizeAnalyticsInvoiceStatus(value))
+              }
               detailsBookingType={invoiceBookingTypeFilter}
               onDetailsBookingTypeChange={setInvoiceBookingTypeFilter}
               isDetailsVisible={isInvoiceDetailsOpen}

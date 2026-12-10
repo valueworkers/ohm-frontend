@@ -1,10 +1,12 @@
 ﻿import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { FaMapMarkerAlt, FaParking, FaMotorcycle, FaCarAlt, FaPlus, FaEdit, FaTrash, FaBed, FaBuilding } from 'react-icons/fa';
+import { FaMapMarkerAlt, FaParking, FaMotorcycle, FaCarAlt, FaPlus, FaEdit, FaTrash, FaBed, FaBuilding, FaImage } from 'react-icons/fa';
 import { TiTick, TiTimes } from 'react-icons/ti';
 import { IoIosPerson, IoIosPeople } from 'react-icons/io';
 import { IoClose } from 'react-icons/io5';
+import { FiSearch, FiRefreshCw, FiColumns, FiDownload } from 'react-icons/fi';
 import { MdTableRestaurant } from 'react-icons/md';
 import { MdTableBar } from 'react-icons/md';
+import * as XLSX from 'xlsx';
 import classroomTable from '../../assets/class.svg';
 import { hasOwnerPrivileges } from '../../utils/authRoles';
 import rectTable from '../../assets/6-table.svg';
@@ -17,6 +19,26 @@ import { useDispatch } from 'react-redux';
 import { setVenues as setVenuesRedux, setLoading, setError } from '../../store/slices/venuesSlice.js';
 import AlertModal from '../AlertModal';
 import { compressFileForUpload } from '../../utils/compressUploadFiles';
+
+const VENUE_TABLE_COLUMNS = [
+  { id: 'venue', label: 'Venue' },
+  { id: 'type', label: 'Type' },
+  { id: 'locality', label: 'Locality' },
+  { id: 'capacity', label: 'Capacity' },
+  { id: 'facilities', label: 'Facilities' },
+  { id: 'status', label: 'Status' },
+  { id: 'actions', label: 'Actions' },
+];
+
+const formatLocationTypeLabel = (value) => {
+  const raw = String(value || '').trim();
+  if (!raw) return '—';
+  return raw
+    .replace(/_/g, ' ')
+    .replace(/\bIN HOUSE\b/i, 'IN HOUSE')
+    .replace(/\bCLIENT SIDE\b/i, 'CLIENT SIDE')
+    .toUpperCase();
+};
 
 const seatingIcon = type => {
   switch(type) {
@@ -291,6 +313,13 @@ const VenuesDashboard = () => {
   const [imageViewerPhotos, setImageViewerPhotos] = useState([]);
   const [imageViewerIndex, setImageViewerIndex] = useState(0);
   const [imageViewerTitle, setImageViewerTitle] = useState('');
+  const [venueSearch, setVenueSearch] = useState('');
+  const [highlightedVenueId, setHighlightedVenueId] = useState(null);
+  const [showColumnChooser, setShowColumnChooser] = useState(false);
+  const columnChooserRef = useRef(null);
+  const [columnVisibility, setColumnVisibility] = useState(() =>
+    Object.fromEntries(VENUE_TABLE_COLUMNS.map((col) => [col.id, true]))
+  );
   
   // Track venueType locally (not sent to API) - keyed by venue ID (as string)
   // Initialize from localStorage
@@ -413,10 +442,13 @@ const VenuesDashboard = () => {
         if (hasValidData) {
           const normalizedVenues = venuesData.map(normalizeVenue);
           
-          if (isMounted) {
+            if (isMounted) {
             setVenues(normalizedVenues);
             // Store venues in Redux
             dispatch(setVenuesRedux(normalizedVenues));
+            setHighlightedVenueId((prev) =>
+              prev != null ? prev : normalizedVenues[0]?.id ?? null
+            );
             
             // Initialize selected seating for each venue
             setSelectedSeating(normalizedVenues.map(v => 
@@ -1099,289 +1131,452 @@ const VenuesDashboard = () => {
       }
     };
 
+    let wheelLockUntil = 0;
+    const handleImageViewerWheel = (event) => {
+      if (imageViewerPhotos.length <= 1) return;
+      event.preventDefault();
+      const now = Date.now();
+      if (now < wheelLockUntil) return;
+      wheelLockUntil = now + 280;
+      if (event.deltaY > 0 || event.deltaX > 0) {
+        setImageViewerIndex((prev) => (prev >= imageViewerPhotos.length - 1 ? 0 : prev + 1));
+      } else if (event.deltaY < 0 || event.deltaX < 0) {
+        setImageViewerIndex((prev) => (prev <= 0 ? imageViewerPhotos.length - 1 : prev - 1));
+      }
+    };
+
     window.addEventListener('keydown', handleImageViewerKeys);
-    return () => window.removeEventListener('keydown', handleImageViewerKeys);
+    window.addEventListener('wheel', handleImageViewerWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', handleImageViewerKeys);
+      window.removeEventListener('wheel', handleImageViewerWheel);
+    };
   }, [showImageViewer, imageViewerPhotos.length]);
 
   // Pagination handlers
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= pagination.total_pages && newPage !== pagination.current_page) {
-      const access = localStorage.getItem("access_token");
-      const config = access
-        ? { 
-            headers: { Authorization: `Bearer ${access}` },
-            params: { page: newPage }
-          }
-        : { params: { page: newPage } };
-      
-      setIsLoadingVenues(true);
-      axios.get(`${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/`, config)
-        .then(response => {
-          const venuesData = response.data?.results || response.data || [];
-          
-          // Update pagination info
-          if (response.data) {
-            setPagination({
-              count: response.data.count || 0,
-              total_pages: response.data.total_pages || 1,
-              current_page: response.data.current_page || newPage,
-              next: response.data.next || null,
-              previous: response.data.previous || null
-            });
-          }
-          
-          const normalizedVenues = venuesData.map(normalizeVenue);
-          setVenues(normalizedVenues);
-          dispatch(setVenuesRedux(normalizedVenues));
-          
-          // Update selected seating
-          setSelectedSeating(normalizedVenues.map(v => 
-            v.seatingArrangements && v.seatingArrangements.length > 0 
-              ? v.seatingArrangements[0] 
+  const loadVenuesPage = useCallback((newPage = 1) => {
+    if (newPage < 1) return;
+    const access = localStorage.getItem("access_token");
+    const config = access
+      ? {
+          headers: { Authorization: `Bearer ${access}` },
+          params: { page: newPage },
+        }
+      : { params: { page: newPage } };
+
+    setIsLoadingVenues(true);
+    axios
+      .get(`${import.meta.env.VITE_BASEURL_CARE}/api/catalog/venues/`, config)
+      .then((response) => {
+        const venuesData = response.data?.results || response.data || [];
+
+        if (response.data) {
+          setPagination({
+            count: response.data.count || 0,
+            total_pages: response.data.total_pages || 1,
+            current_page: response.data.current_page || newPage,
+            next: response.data.next || null,
+            previous: response.data.previous || null,
+          });
+        }
+
+        const normalizedVenues = Array.isArray(venuesData) ? venuesData.map(normalizeVenue) : [];
+        setVenues(normalizedVenues);
+        dispatch(setVenuesRedux(normalizedVenues));
+        setSelectedSeating(
+          normalizedVenues.map((v) =>
+            v.seatingArrangements && v.seatingArrangements.length > 0
+              ? v.seatingArrangements[0]
               : seatingOptions[0]
-          ));
-          
-          setIsLoadingVenues(false);
-        })
-        .catch(error => {
-          console.error("Error fetching venues:", error);
-          setIsLoadingVenues(false);
-          dispatch(setError(error.message || 'Failed to fetch venues'));
-        });
+          )
+        );
+        if (!highlightedVenueId && normalizedVenues[0]?.id != null) {
+          setHighlightedVenueId(normalizedVenues[0].id);
+        }
+        setIsLoadingVenues(false);
+      })
+      .catch((error) => {
+        console.error("Error fetching venues:", error);
+        setIsLoadingVenues(false);
+        dispatch(setError(error.message || 'Failed to fetch venues'));
+      });
+  }, [dispatch, highlightedVenueId]);
+
+  const handlePageChange = (newPage) => {
+    if (newPage >= 1 && newPage <= (pagination.total_pages || 1) && newPage !== pagination.current_page) {
+      loadVenuesPage(newPage);
     }
   };
 
+  const visibleVenueColumns = useMemo(
+    () => VENUE_TABLE_COLUMNS.filter((col) => columnVisibility[col.id] !== false),
+    [columnVisibility]
+  );
+
+  const filteredVenues = useMemo(() => {
+    const q = venueSearch.trim().toLowerCase();
+    if (!q) return venues;
+    return venues.filter((venue) => {
+      const haystack = [
+        venue.name,
+        venue.buildingName,
+        venue.locality,
+        venue.city,
+        venue.location_type,
+        venue.address,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [venues, venueSearch]);
+
+  useEffect(() => {
+    if (!showColumnChooser) return;
+    const onDocClick = (event) => {
+      if (columnChooserRef.current && !columnChooserRef.current.contains(event.target)) {
+        setShowColumnChooser(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [showColumnChooser]);
+
+  const exportVenuesExcel = () => {
+    const rows = filteredVenues.map((venue) => ({
+      Name: venue.name || '',
+      Building: venue.buildingName || '',
+      Type: formatLocationTypeLabel(venue.location_type),
+      Locality: venue.locality || '',
+      Capacity: venue.capacity || 0,
+      Rooms: venue.rooms || 0,
+      Floors: venue.floors || 0,
+      'Parking 2W': venue.bikeParking || 0,
+      'Parking 4W': venue.carParking || 0,
+      Status: venue.enabled === false ? 'Hidden' : 'Active',
+    }));
+    const sheet = XLSX.utils.json_to_sheet(rows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Venues');
+    XLSX.writeFile(workbook, `venues-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const orgLabel =
+    authUser?.organization_name ||
+    authUser?.tenant_name ||
+    authUser?.company_name ||
+    'Organization';
+
   return (
     <>
-    <div className="py-3 px-1">
-      <div className="max-w-5xl mx-auto">
-        {canManageVenues && (
-          <div className="mb-3 flex justify-end gap-2">
-            <button
-              onClick={handleAddVenue}
-              className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow flex items-center gap-2"
-            >
-              <FaPlus className="w-4 h-4" />
-              Add Venue
-            </button>
+    <div className="min-h-full bg-[#f4f5f7] px-3 py-4 sm:px-4">
+      <div className="mx-auto max-w-6xl">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#e07a3a]">
+              Organization
+            </p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+              Venues
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Clinics and care venues for your organization.
+            </p>
           </div>
-        )}
-        
-        <div className="flex flex-col gap-2">
-          {isLoadingVenues ? (
-            <div className="bg-white rounded-lg p-8 text-center">
-              <div className="flex flex-col items-center justify-center gap-3">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-                <p className="text-gray-600">Loading venues...</p>
-                <p className="text-sm text-gray-400">Fetching data...</p>
-              </div>
+          {canManageVenues ? (
+            <button
+              type="button"
+              onClick={handleAddVenue}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#1f2937] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2"
+            >
+              <FaPlus className="h-3.5 w-3.5" />
+              Add venue
+            </button>
+          ) : null}
+        </div>
+
+        <div className="mb-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <div className="relative min-w-0 flex-1">
+              <FiSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={venueSearch}
+                onChange={(e) => setVenueSearch(e.target.value)}
+                placeholder="Search venues..."
+                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#e07a3a] focus:outline-none focus:ring-2 focus:ring-[#e07a3a]/25"
+              />
             </div>
-          ) : venues.length === 0 ? (
-            <div className="bg-white rounded-lg p-8 text-center text-gray-600">No venues found.</div>
-          ) : (
-            venues.map((venue, i) => (
-              <div key={venue.id || venue.name} className="bg-white rounded-lg flex flex-row items-center overflow-hidden shadow border border-gray-200 min-h-[90px] p-0 md:p-0">
-                {/* Image carousel */}
-                {(() => {
-                  const photoList = (venue.photos && venue.photos.length > 0) ? venue.photos : ((venue.imgList && venue.imgList.length > 0) ? venue.imgList : ['https://via.placeholder.com/300']);
-                  const venueKey = venue.id ?? venue.name ?? i;
-                  const currentIndex = Math.min(Math.max(0, venuePhotoIndex[venueKey] ?? 0), photoList.length - 1);
-                  const setIndex = (next) => {
-                    setVenuePhotoIndex(prev => ({ ...prev, [venueKey]: next }));
-                  };
-                  const goPrev = () => setIndex(currentIndex <= 0 ? photoList.length - 1 : currentIndex - 1);
-                  const goNext = () => setIndex(currentIndex >= photoList.length - 1 ? 0 : currentIndex + 1);
-                  const hasMultiple = photoList.length > 1;
-                  return (
-                    <div className="relative w-32 md:w-40 h-24 md:h-40 rounded-l-lg overflow-hidden shrink-0 bg-gray-100">
-                      <img
-                        src={photoList[currentIndex]}
-                        alt={`${venue.name} photo ${currentIndex + 1}`}
-                        className="object-cover w-full h-full cursor-zoom-in"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openImageViewer(photoList, currentIndex, venue.name);
-                        }}
-                      />
-                      <span className="absolute left-2 bottom-2 bg-black/80 text-white px-2 py-0.5 text-xs rounded font-semibold">
-                        {currentIndex + 1} / {photoList.length}
-                      </span>
-                      {hasMultiple && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); goPrev(); }}
-                            className="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-sm font-bold shadow transition-colors"
-                            aria-label="Previous photo"
-                          >
-                            ‹
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); goNext(); }}
-                            className="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-sm font-bold shadow transition-colors"
-                            aria-label="Next photo"
-                          >
-                            ›
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  );
-                })()}
-                {/* Info */}
-                <div className="flex-1 px-3 py-1.5 flex flex-col gap-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-0">
-                    <span className="font-semibold text-black text-sm truncate">{venue.name}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${venue.enabled !== false ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
-                      {venue.enabled === false ? 'Hidden' : 'Active'}
-                    </span>
-                    <FaMapMarkerAlt className="ml-2 text-blue-700 h-3 w-3" />
-                    <span className="text-xs text-gray-800">{venue.locality}</span>
-                    <div className="flex items-center ml-2 group relative">
-                      <IoIosPerson className="text-gray-700 h-4.5 w-4.5" />
-                      <span className="text-xs text-black ml-1">{Math.min(100, venue.capacity || 0)}</span>
-                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 px-2 py-1 bg-gray-800 text-white text-xs rounded opacity-0 group-hover:opacity-100 pointer-events-none whitespace-nowrap transition-opacity z-10">
-                        Minimum Persons
-                      </span>
-                    </div>
-                    <div className="flex items-center ml-2 group relative">
-                      <IoIosPeople className="text-gray-700 h-4.5 w-4.5" />
-                      <span className="text-xs text-black ml-1">{venue.capacity || venue.maxPax || 0}</span>
-                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 px-2 py-1 bg-gray-800 text-white text-xs rounded opacity-0 group-hover:opacity-100 pointer-events-none whitespace-nowrap transition-opacity z-10">
-                        Maximum Persons
-                      </span>
-                    </div>
-                    {(Number(venue.rooms) || 0) > 0 && <span className="text-xs ml-2 text-black">Rooms {venue.rooms}</span>}
-                    {(Number(venue.floors) || 0) > 0 && <span className="text-xs ml-2 text-black">Floors {venue.floors}</span>}
-                    {(venue.bikeParking > 0 || venue.carParking > 0) && (
-                      <>
-                        <FaParking className="ml-2 text-gray-700 h-3.5 w-3.5"/>
-                        {venue.bikeParking > 0 && (
-                          <>
-                            <FaMotorcycle className="h-4 w-4 text-gray-700" />
-                            <span className="text-xs text-black">{venue.bikeParking}</span>
-                          </>
-                        )}
-                        {venue.carParking > 0 && (
-                          <>
-                            <FaCarAlt className="ml-2 text-gray-700 h-3.5 w-3.5" />
-                            <span className="text-xs text-black ">{venue.carParking}</span>
-                          </>
-                        )}
-                      </>
-                    )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => loadVenuesPage(pagination.current_page || 1)}
+                disabled={isLoadingVenues}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <FiRefreshCw className={`h-3.5 w-3.5 ${isLoadingVenues ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              <div className="relative" ref={columnChooserRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowColumnChooser((prev) => !prev)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <FiColumns className="h-3.5 w-3.5" />
+                  Column chooser
+                </button>
+                {showColumnChooser ? (
+                  <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+                    {VENUE_TABLE_COLUMNS.map((col) => (
+                      <label
+                        key={col.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={columnVisibility[col.id] !== false}
+                          onChange={() =>
+                            setColumnVisibility((prev) => ({
+                              ...prev,
+                              [col.id]: prev[col.id] === false ? true : false,
+                            }))
+                          }
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-[#e07a3a] focus:ring-[#e07a3a]"
+                        />
+                        {col.label}
+                      </label>
+                    ))}
                   </div>
-                  {/* Amenities - Only show if amenities exist */}
-                  {venue.amenities && venue.amenities.length > 0 && (
-                    <div className="mt-1 text-xs">
-                      <div className="text-[10px] text-gray-600 font-medium mb-1">Amenities:</div>
-                      <div className="flex flex-wrap gap-1">
-                        {venue.amenities.slice(0, 2).map(am => (
-                          <span key={am} className="bg-gray-100 rounded px-2 py-1 font-medium text-gray-700 text-xs">
-                            {formatAmenityName(am)}
-                          </span>
-                        ))}
-                        {venue.amenities.length > 2 && (
-                          <button
-                            onClick={() => openAmenitiesModal(venue.amenities)}
-                            className="text-xs text-blue-600 hover:text-blue-800 underline cursor-pointer"
-                          >
-                            +{venue.amenities.length - 2} more
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-                {/* Price/Select */}
-                <div className="flex flex-col justify-between items-end h-full pl-2 pr-3 py-1 min-w-[100px]">
-                  {/* <div className="text-xl text-black font-bold whitespace-nowrap">{venue.price} <span className="text-xs font-normal">/ Pax</span></div>
-                  <div className="text-[11px] text-gray-600 -mt-0.5 mb-1">Inclusive of food</div> */}
-                  <div className="flex flex-col gap-1">
-                    {canManageVenues && (
-                      <div className="flex gap-1">
-                        <button onClick={() => handleEditVenue(venue)} className="bg-yellow-500 hover:bg-yellow-600 text-white text-xs px-4 py-1.5 rounded-md font-semibold shadow flex items-center gap-1 justify-center">
-                          <FaEdit className="w-3 h-3" />
-                          Edit
-                        </button>
-                        <button onClick={() => handleDeleteVenue(venue)} className="bg-red-600 hover:bg-red-700 text-white text-xs px-4 py-1.5 rounded-md font-semibold shadow flex items-center gap-1 justify-center">
-                          <FaTrash className="w-3 h-3" />
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                ) : null}
               </div>
-            ))
+              <button
+                type="button"
+                onClick={exportVenuesExcel}
+                disabled={!filteredVenues.length}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <FiDownload className="h-3.5 w-3.5" />
+                Export Excel
+              </button>
+              <span className="ml-auto text-xs text-slate-500 sm:ml-0">
+                {filteredVenues.length} of {venues.length} shown
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          {isLoadingVenues ? (
+            <div className="p-10 text-center">
+              <div className="mx-auto mb-3 h-10 w-10 animate-spin rounded-full border-2 border-[#e07a3a] border-t-transparent" />
+              <p className="text-sm text-slate-600">Loading venues...</p>
+            </div>
+          ) : filteredVenues.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-600">No venues found.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/80">
+                    {visibleVenueColumns.map((col) => (
+                      <th
+                        key={col.id}
+                        className="whitespace-nowrap px-3 py-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 sm:px-4"
+                      >
+                        {col.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredVenues.map((venue, i) => {
+                    const photoList =
+                      venue.photos?.length > 0
+                        ? venue.photos
+                        : venue.imgList?.length > 0
+                          ? venue.imgList
+                          : [];
+                    const thumb = photoList[0] || 'https://via.placeholder.com/96?text=Venue';
+                    const isSelected =
+                      String(highlightedVenueId) === String(venue.id) ||
+                      Boolean(venue.is_selected || venue.selected);
+                    const typeLabel = formatLocationTypeLabel(venue.location_type);
+                    const subtitle = venue.buildingName || orgLabel;
+
+                    return (
+                      <tr
+                        key={venue.id || venue.name || i}
+                        onClick={() => setHighlightedVenueId(venue.id)}
+                        className={`cursor-pointer border-b border-slate-100 transition-colors last:border-b-0 hover:bg-slate-50/70 ${
+                          isSelected ? 'bg-[#fff8f3]' : 'bg-white'
+                        }`}
+                      >
+                        {columnVisibility.venue !== false ? (
+                          <td className="px-3 py-3 sm:px-4">
+                            <div className="flex min-w-[220px] items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (photoList.length) {
+                                    openImageViewer(photoList, 0, venue.name);
+                                  } else {
+                                    showAlert('No photos available for this venue.', 'info');
+                                  }
+                                }}
+                                className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1"
+                                aria-label={`Open photos for ${venue.name || 'venue'}`}
+                                title="Open photos"
+                              >
+                                <img
+                                  src={thumb}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                                {photoList.length > 0 ? (
+                                  <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                    {photoList.length}
+                                  </span>
+                                ) : null}
+                              </button>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-slate-900">
+                                  {venue.name || 'Untitled venue'}
+                                </p>
+                                <p className="truncate text-xs text-slate-500">{subtitle}</p>
+                              </div>
+                            </div>
+                          </td>
+                        ) : null}
+                        {columnVisibility.type !== false ? (
+                          <td className="px-3 py-3 text-sm text-slate-700 sm:px-4">
+                            {typeLabel}
+                          </td>
+                        ) : null}
+                        {columnVisibility.locality !== false ? (
+                          <td className="px-3 py-3 text-sm text-slate-700 sm:px-4">
+                            {venue.locality || '—'}
+                          </td>
+                        ) : null}
+                        {columnVisibility.capacity !== false ? (
+                          <td className="px-3 py-3 text-sm font-medium text-slate-800 sm:px-4">
+                            {venue.capacity || 0}
+                          </td>
+                        ) : null}
+                        {columnVisibility.facilities !== false ? (
+                          <td className="px-3 py-3 text-xs leading-5 text-slate-500 sm:px-4">
+                            <div>Rooms {venue.rooms || 0} · Floors {venue.floors || 0}</div>
+                            <div>
+                              Park 2W {venue.bikeParking || 0} · 4W {venue.carParking || 0}
+                            </div>
+                          </td>
+                        ) : null}
+                        {columnVisibility.status !== false ? (
+                          <td className="px-3 py-3 sm:px-4">
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${
+                                  venue.enabled === false
+                                    ? 'bg-slate-100 text-slate-600'
+                                    : 'bg-emerald-50 text-emerald-700'
+                                }`}
+                              >
+                                {venue.enabled === false ? 'Hidden' : 'Active'}
+                              </span>
+                              {isSelected ? (
+                                <span className="inline-flex rounded-full bg-[#fde8d8] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#d4652a]">
+                                  Selected
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+                        ) : null}
+                        {columnVisibility.actions !== false ? (
+                          <td className="px-3 py-3 sm:px-4">
+                            <div className="flex flex-col items-stretch gap-1.5">
+                              {canManageVenues ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleEditVenue(venue);
+                                  }}
+                                  className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                                >
+                                  <FaEdit className="h-3 w-3" />
+                                  Edit
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (photoList.length) {
+                                    openImageViewer(photoList, 0, venue.name);
+                                  } else {
+                                    showAlert('No photos available for this venue.', 'info');
+                                  }
+                                }}
+                                className="inline-flex min-h-8 items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 transition-colors hover:bg-slate-50"
+                                aria-label={`View photos for ${venue.name || 'venue'}`}
+                                title="View photos"
+                              >
+                                <FaImage className="h-3.5 w-3.5" />
+                              </button>
+                              {canManageVenues ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteVenue(venue);
+                                  }}
+                                  className="inline-flex min-h-8 items-center justify-center rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-rose-600 transition-colors hover:bg-rose-50"
+                                  aria-label={`Delete ${venue.name || 'venue'}`}
+                                  title="Delete venue"
+                                >
+                                  <FaTrash className="h-3 w-3" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
-        
-        {/* Pagination Controls */}
+
         {pagination.count > 0 && (
-          <div className="mt-4 flex flex-col sm:flex-row items-center justify-between bg-white rounded-lg p-4 border border-gray-200 shadow-sm">
-            <div className="text-sm text-gray-600 mb-2 sm:mb-0">
-              Showing page {pagination.current_page} of {pagination.total_pages || 1} ({pagination.count} total venues)
+          <div className="mt-3 flex flex-col items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-sm text-slate-600 shadow-sm sm:flex-row">
+            <div>
+              Showing page {pagination.current_page} of {pagination.total_pages || 1} ({pagination.count}{' '}
+              total venues)
             </div>
-            {pagination.total_pages > 1 && (
+            {pagination.total_pages > 1 ? (
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => handlePageChange(pagination.current_page - 1)}
                   disabled={!pagination.previous || isLoadingVenues}
-                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Previous
                 </button>
-                
-                {/* Page Numbers */}
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: pagination.total_pages }, (_, i) => i + 1)
-                    .filter(page => {
-                      // Show first page, last page, current page, and pages around current
-                      const current = pagination.current_page;
-                      const total = pagination.total_pages;
-                      return (
-                        page === 1 ||
-                        page === total ||
-                        (page >= current - 1 && page <= current + 1)
-                      );
-                    })
-                    .map((page, index, array) => {
-                      // Add ellipsis if there's a gap
-                      const prevPage = array[index - 1];
-                      const showEllipsisBefore = prevPage && page - prevPage > 1;
-                      
-                      return (
-                        <React.Fragment key={page}>
-                          {showEllipsisBefore && (
-                            <span className="px-2 py-1 text-gray-500">...</span>
-                          )}
-                          <button
-                            onClick={() => handlePageChange(page)}
-                            disabled={isLoadingVenues}
-                            className={`px-3 py-2 text-sm font-medium rounded-md ${
-                              page === pagination.current_page
-                                ? 'bg-blue-600 text-white'
-                                : 'text-gray-700 bg-white border border-gray-300 hover:bg-gray-50'
-                            } disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white`}
-                          >
-                            {page}
-                          </button>
-                        </React.Fragment>
-                      );
-                    })}
-                </div>
-                
                 <button
+                  type="button"
                   onClick={() => handlePageChange(pagination.current_page + 1)}
                   disabled={!pagination.next || isLoadingVenues}
-                  className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Next
                 </button>
               </div>
-            )}
+            ) : null}
           </div>
         )}
       </div>
@@ -2197,8 +2392,11 @@ const VenuesDashboard = () => {
 
       {showImageViewer && imageViewerPhotos.length > 0 && (
         <div
-          className="fixed inset-0 bg-black/90 flex items-center justify-center z-[60] p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
           onClick={closeImageViewer}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${imageViewerTitle} photos`}
         >
           <button
             type="button"
@@ -2206,47 +2404,77 @@ const VenuesDashboard = () => {
               e.stopPropagation();
               closeImageViewer();
             }}
-            className="absolute top-4 right-4 text-white hover:text-gray-200"
+            className="absolute right-4 top-4 z-20 text-white hover:text-gray-200"
             aria-label="Close image viewer"
           >
-            <IoClose className="w-8 h-8" />
+            <IoClose className="h-8 w-8" />
           </button>
 
           <div
-            className="relative w-full max-w-5xl flex items-center justify-center"
+            className="relative flex w-full max-w-5xl flex-col items-center justify-center"
             onClick={(e) => e.stopPropagation()}
           >
-            {imageViewerPhotos.length > 1 && (
-              <button
-                type="button"
-                onClick={showPrevImage}
-                className="absolute left-2 md:left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-2xl z-10"
-                aria-label="Previous image"
-              >
-                ‹
-              </button>
-            )}
+            <p className="mb-3 max-w-full truncate px-12 text-center text-sm font-medium text-white/90">
+              {imageViewerTitle}
+            </p>
 
-            <img
-              src={imageViewerPhotos[imageViewerIndex]}
-              alt={`${imageViewerTitle} photo ${imageViewerIndex + 1}`}
-              className="w-full max-h-[82vh] object-contain rounded-lg"
-            />
+            <div className="relative flex w-full items-center justify-center">
+              {imageViewerPhotos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={showPrevImage}
+                  className="absolute left-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-2xl text-white hover:bg-black/80 md:left-4"
+                  aria-label="Previous image"
+                >
+                  ‹
+                </button>
+              )}
 
-            {imageViewerPhotos.length > 1 && (
-              <button
-                type="button"
-                onClick={showNextImage}
-                className="absolute right-2 md:right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-2xl z-10"
-                aria-label="Next image"
-              >
-                ›
-              </button>
-            )}
+              <img
+                src={imageViewerPhotos[imageViewerIndex]}
+                alt={`${imageViewerTitle} photo ${imageViewerIndex + 1}`}
+                className="max-h-[78vh] w-full rounded-lg object-contain"
+                draggable={false}
+              />
 
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/70 text-white px-3 py-1 rounded text-sm">
-              {imageViewerIndex + 1} / {imageViewerPhotos.length}
+              {imageViewerPhotos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={showNextImage}
+                  className="absolute right-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-2xl text-white hover:bg-black/80 md:right-4"
+                  aria-label="Next image"
+                >
+                  ›
+                </button>
+              )}
             </div>
+
+            <div className="mt-3 rounded bg-black/70 px-3 py-1 text-sm text-white">
+              {imageViewerIndex + 1} / {imageViewerPhotos.length}
+              {imageViewerPhotos.length > 1 ? (
+                <span className="ml-2 text-white/70">Scroll or use arrows</span>
+              ) : null}
+            </div>
+
+            {imageViewerPhotos.length > 1 ? (
+              <div className="mt-3 flex max-w-full gap-2 overflow-x-auto px-1 pb-1">
+                {imageViewerPhotos.map((src, idx) => (
+                  <button
+                    key={`${src}-${idx}`}
+                    type="button"
+                    onClick={() => setImageViewerIndex(idx)}
+                    className={`h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 ${
+                      idx === imageViewerIndex
+                        ? 'border-white'
+                        : 'border-transparent opacity-70 hover:opacity-100'
+                    }`}
+                    aria-label={`Go to photo ${idx + 1}`}
+                  >
+                    <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
       )}
