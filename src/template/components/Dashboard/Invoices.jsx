@@ -237,42 +237,19 @@ const isPatientNameOrdering = (ordering) => {
   return order === 'patient_first_name' || order === '-patient_first_name'
 }
 
-const pad2 = (n) => String(n).padStart(2, '0')
-
-const periodRangeFor = (year, month, showAllMonths) => {
-  const y = Number(year)
-  if (!Number.isFinite(y)) return null
-  if (showAllMonths) {
-    return { gte: `${y}-01-01`, lte: `${y}-12-31` }
-  }
-  const m = Number(month)
-  if (!Number.isFinite(m) || m < 1 || m > 12) return null
-  const lastDay = new Date(y, m, 0).getDate()
-  return {
-    gte: `${y}-${pad2(m)}-01`,
-    lte: `${y}-${pad2(m)}-${pad2(lastDay)}`,
-  }
-}
-
 const withPeriodFilters = (requestUrl, { year, month, showAllMonths }) => {
   if (!requestUrl) return null
   try {
     const url = new URL(requestUrl)
     url.searchParams.delete('period_start__year')
     url.searchParams.delete('period_start__month')
+    url.searchParams.delete('period_start__gte')
+    url.searchParams.delete('period_start__lte')
     url.searchParams.set('year', String(year))
     if (!showAllMonths) {
       url.searchParams.set('month', String(month))
     } else {
       url.searchParams.delete('month')
-    }
-    const range = periodRangeFor(year, month, showAllMonths)
-    if (range) {
-      url.searchParams.set('period_start__gte', range.gte)
-      url.searchParams.set('period_start__lte', range.lte)
-    } else {
-      url.searchParams.delete('period_start__gte')
-      url.searchParams.delete('period_start__lte')
     }
     return url.toString()
   } catch {
