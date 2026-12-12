@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, Suspense, lazy } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import MainDashboard from '../components/Dashboard/MainDashboard'
+import { isCustomer as checkIsCustomer } from '../utils/authRoles'
 
 const MyBookings = lazy(() => import('./MyBookings'))
 const MyOrders = lazy(() => import('./MyOrders'))
@@ -30,18 +31,13 @@ const Dashboard = () => {
     }
   }, [])
 
-  const isCustomer = () => {
-    if (!authUser) return false
-    return (authUser.user_type || '').toLowerCase() === 'customer'
-  }
-
   useEffect(() => {
     const sectionParam = searchParams.get('section')
     if (sectionParam === 'notifications') {
       setSelectedCustomerSection('notifications')
     } else if (sectionParam === 'invoices') {
       setSelectedCustomerSection('invoices')
-    } else if (sectionParam === 'bookings') {
+    } else if (sectionParam === 'bookings' || sectionParam === 'booking') {
       setSelectedCustomerSection('bookings')
     }
   }, [searchParams])
@@ -60,7 +56,7 @@ const Dashboard = () => {
     )
   }
 
-  if (isCustomer()) {
+  if (checkIsCustomer(authUser)) {
     const customerMenuItems = [
       { key: 'bookings', label: 'Bookings' },
       { key: 'invoices', label: 'Invoices' },

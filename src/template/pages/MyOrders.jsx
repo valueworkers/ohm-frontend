@@ -14,7 +14,7 @@ import {
   FiChevronLeft,
   FiChevronRight,
 } from 'react-icons/fi'
-import { hasOwnerPrivileges } from '../utils/authRoles'
+import { hasOwnerPrivileges, isCustomer as checkIsCustomer } from '../utils/authRoles'
 
 const MyOrders = () => {
   const [query, setQuery] = useState('')
@@ -54,7 +54,7 @@ const MyOrders = () => {
         return
       }
 
-      const apiUrl = url ? resolveApiUrl(url) || url : `${baseUrl()}/booking/bookings/`
+      const apiUrl = url ? resolveApiUrl(url) || url : `${baseUrl()}/api/billing/bookings/`
       const response = await axios.get(apiUrl, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -158,18 +158,15 @@ const MyOrders = () => {
     }
   }, [])
 
-  const isCustomer = useMemo(() => {
-    return authUser?.user_type === 'CUSTOMER'
-  }, [authUser])
-
+  const isCustomerUser = useMemo(() => checkIsCustomer(authUser), [authUser])
   const isVsreOwner = useMemo(() => hasOwnerPrivileges(authUser), [authUser])
 
   // Fetch bookings when component mounts or auth changes
   useEffect(() => {
-    if (authUser && (isCustomer || isVsreOwner)) {
+    if (authUser && (isCustomerUser || isVsreOwner)) {
       fetchBookings()
     }
-  }, [authUser, isCustomer, isVsreOwner])
+  }, [authUser, isCustomerUser, isVsreOwner])
 
   const filtered = useMemo(() => {
     return bookings
@@ -262,7 +259,7 @@ const MyOrders = () => {
     )
   }
 
-  if (!isCustomer && !isVsreOwner) {
+  if (!isCustomerUser && !isVsreOwner) {
     return (
       <div className="min-h-screen bg-slate-50">
         <div className="max-w-6xl mx-auto px-4 py-6">
@@ -291,7 +288,7 @@ const MyOrders = () => {
           </p>
         </div>
 
-        {isCustomer && hasBookingsResponse && bookings.length === 0 && (
+        {isCustomerUser && hasBookingsResponse && bookings.length === 0 && (
           <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Your new booking is sent to the lobby for owner approval. It will appear in this list after the owner accepts it.
           </div>

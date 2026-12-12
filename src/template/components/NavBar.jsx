@@ -5,7 +5,7 @@ import { FiMail, FiPhone } from 'react-icons/fi'
 import { FaWhatsapp } from 'react-icons/fa'
 import { useFaqContacts } from '../hooks/useFaqContacts'
 import { useTenant } from '../tenantContext'
-import { hasOwnerPrivileges, isCustomer, isMasterAdmin } from '../utils/authRoles'
+import { hasOwnerPrivileges, isCustomer, isMasterAdmin, isOpsRole } from '../utils/authRoles'
 import BrandName from './BrandName'
 import { HOME_TAGLINE } from '../constants/homeMarketing'
 import defaultBrandLogo from '../assets/vaishnavi-medicare-logo.jpg'
@@ -171,6 +171,7 @@ const NavBar = () => {
   // Check if user has owner / master-admin privileges
   const isVsreOwner = () => hasOwnerPrivileges(authUser)
   const customerUser = isCustomer(authUser)
+  const showRolesAssignments = !customerUser && !isOpsRole(authUser)
   const showCreatePersona = isMasterAdmin(authUser)
   const showPersonaPermissions = showCreatePersona
   // Handle Care link click with authentication check
@@ -387,7 +388,7 @@ const NavBar = () => {
                       >
                         Customize Profile
                       </Link>
-                      {!customerUser ? (
+                      {showRolesAssignments ? (
                         <Link
                           to="/access"
                           className="block px-4 py-2 hover:bg-slate-50"
@@ -544,7 +545,7 @@ const NavBar = () => {
                   >
                     Customize Profile
                   </Link>
-                  {!customerUser ? (
+                  {showRolesAssignments ? (
                     <Link
                       to="/access"
                       className="py-2 hover:text-teal-600"

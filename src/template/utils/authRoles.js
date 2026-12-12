@@ -8,6 +8,7 @@ export const USER_TYPES = {
   VSRE_MANAGER: 'VSRE_MANAGER',
   VSRE_STAFF: 'VSRE_STAFF',
   OPS_MANAGER: 'OPS_MANAGER',
+  OPS_ADMIN: 'OPS_ADMIN',
   CUSTOMER: 'CUSTOMER',
 }
 
@@ -40,6 +41,12 @@ export const isVsreOwner = (userOrType) => getUserType(userOrType) === USER_TYPE
 
 /** Customer portal users (signup / booking customers). */
 export const isCustomer = (userOrType) => getUserType(userOrType) === USER_TYPES.CUSTOMER
+
+/** Ops Admin / Ops Manager — no Roles & Assignments menu access. */
+export const isOpsRole = (userOrType) => {
+  const type = getUserType(userOrType)
+  return type === USER_TYPES.OPS_ADMIN || type === USER_TYPES.OPS_MANAGER
+}
 
 export const isTenantAdmin = (userOrType) => {
   const type = getUserType(userOrType)

@@ -26,6 +26,7 @@ const PayrollWrapper = lazy(() => import('./PayrollWrapper'));
 const TransactionWrapper = lazy(() => import('./TransactionWrapper'));
 const LocationPackage = lazy(() => import('./LocationPackage'));
 const N8nTemplates = lazy(() => import('./N8nTemplates'));
+const Notifications = lazy(() => import('./Notifications'));
 
 /** Shared ops sidebar order per `.cursor/rules/dashboard.mdc` (1–7). */
 const sidebarItems = [
@@ -50,10 +51,11 @@ const staffOnlyItem = {
   component: StaffSchedule,
 };
 
-/** Customer portal: booking + invoices only. */
+/** Customer portal: booking + invoices + notifications. */
 const customerSidebarItems = [
   { key: 'booking', label: <><span className="font-semibold">Booking</span></>, component: BookingDashboard },
   { key: 'invoices', label: <><span className="font-semibold">Invoices</span></>, component: Invoices },
+  { key: 'notifications', label: <><span className="font-semibold">Notifications</span></>, component: Notifications },
 ];
 
 const allSidebarItems = [...sidebarItems, staffOnlyItem, ...ownerOnlyItems, 
@@ -177,12 +179,26 @@ const MainDashboard = () => {
         setSelectedStaffType('staff-payouts');
       }
     } else if (sectionParam === 'booking' || sectionParam === 'invoices') {
+      if (!authUser) return;
       if (isCustomer(authUser)) {
         setSelected(sectionParam);
         setSelectedCustomerType(null);
       } else {
         setSelected('manage-customer');
         setSelectedCustomerType(sectionParam);
+      }
+    } else if (sectionParam === 'notifications') {
+      if (!authUser) {
+        // Wait for auth before deciding customer vs admin routing.
+        return;
+      }
+      if (isCustomer(authUser)) {
+        setSelected('notifications');
+        setSelectedCustomerType(null);
+      } else {
+        setSelected('analytics');
+        setSelectedAnalyticsType('attendance-master');
+        navigate(`/dashboard?section=attendance-master`, { replace: true });
       }
     } else if (
       sectionParam === 'customer-master' ||
@@ -202,8 +218,7 @@ const MainDashboard = () => {
       setSelectedAnalyticsType(sectionParam);
     } else if (
       sectionParam === 'patient-master-analytics' ||
-      sectionParam === 'wallet' ||
-      sectionParam === 'notifications'
+      sectionParam === 'wallet'
     ) {
       setSelected('analytics');
       setSelectedAnalyticsType('attendance-master');
@@ -295,6 +310,7 @@ const MainDashboard = () => {
   const SelectedComponent = useMemo(() => {
     if (selected === 'booking') return BookingDashboard;
     if (selected === 'invoices') return Invoices;
+    if (selected === 'notifications') return Notifications;
     if (selected === 'manage-staff') {
       const staffType = selectedStaffType || 'employee-master';
       if (staffType === 'payroll') {

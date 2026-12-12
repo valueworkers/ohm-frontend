@@ -12,6 +12,7 @@ import {
   FiLink,
   FiUser,
 } from 'react-icons/fi'
+import { isCustomer } from '../utils/authRoles'
 import {
   FaFacebookF,
   FaReddit,
@@ -177,8 +178,35 @@ const renderSocialIcon = (platform, className = 'h-4 w-4') => {
   }
 }
 
+const readAuthUser = () => {
+  try {
+    const raw = localStorage.getItem('authUser')
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
 const Settings = () => {
+  const [authUser, setAuthUser] = useState(() => readAuthUser())
+  const customerUser = isCustomer(authUser)
   const [tab, setTab] = useState('notifications')
+
+  useEffect(() => {
+    const syncAuth = () => setAuthUser(readAuthUser())
+    window.addEventListener('auth-changed', syncAuth)
+    window.addEventListener('storage', syncAuth)
+    return () => {
+      window.removeEventListener('auth-changed', syncAuth)
+      window.removeEventListener('storage', syncAuth)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (customerUser && (tab === 'contact' || tab === 'faqs')) {
+      setTab('notifications')
+    }
+  }, [customerUser, tab])
 
   const [notifications, setNotifications] = useState({
     bookingUpdates: true,
@@ -222,9 +250,10 @@ const Settings = () => {
   }, [applyContactsFromApi])
 
   useEffect(() => {
+    if (customerUser) return
     clearContactDrafts()
     reloadContacts()
-  }, [reloadContacts])
+  }, [customerUser, reloadContacts])
 
   const toggleNotification = (key) => setNotifications((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleSecurity = (key) => setSecurity((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -582,7 +611,9 @@ const Settings = () => {
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
           <p className="text-slate-500 mt-1">
-            Manage notifications, account security, public contact links, and FAQs
+            {customerUser
+              ? 'Manage notifications and account security'
+              : 'Manage notifications, account security, public contact links, and FAQs'}
           </p>
         </div>
 
@@ -606,24 +637,28 @@ const Settings = () => {
             >
               Security
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('contact')}
-              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors duration-150 ${
-                tab === 'contact' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              Contact &amp; Social
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('faqs')}
-              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors duration-150 ${
-                tab === 'faqs' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              FAQ&apos;s
-            </button>
+            {!customerUser ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTab('contact')}
+                  className={`px-4 py-2 rounded-full text-sm font-medium transition-colors duration-150 ${
+                    tab === 'contact' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  Contact &amp; Social
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('faqs')}
+                  className={`px-4 py-2 rounded-full text-sm font-medium transition-colors duration-150 ${
+                    tab === 'faqs' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  FAQ&apos;s
+                </button>
+              </>
+            ) : null}
           </div>
 
           {tab === 'notifications' && (
@@ -678,7 +713,7 @@ const Settings = () => {
             </div>
           )}
 
-          {tab === 'contact' && (
+          {!customerUser && tab === 'contact' && (
             <div className="p-6 space-y-6">
               {isLoadingContact ? (
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
@@ -1018,7 +1053,7 @@ const Settings = () => {
             </div>
           )}
 
-          {tab === 'faqs' ? <SettingsFaqsPanel /> : null}
+          {!customerUser && tab === 'faqs' ? <SettingsFaqsPanel /> : null}
         </div>
       </div>
     </div>
