@@ -300,7 +300,8 @@ function RoleAssignments({ embedded = false }) {
                     <p className="text-sm text-slate-500">{admin.phone}</p>
                   ) : null}
                   <p className="mt-1 text-xs font-medium text-slate-500">
-                    {admin.is_active ? 'Active' : 'Inactive'} · OPS_MANAGER
+                    {admin.is_active ? 'Active' : 'Inactive'}
+                    {admin.role ? ` · ${admin.role}` : ''}
                   </p>
                 </div>
                 <div className="flex gap-2">

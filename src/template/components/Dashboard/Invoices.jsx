@@ -598,7 +598,39 @@ const escapeHtml = (value) =>
 
 const exportCellText = (invoice, columnId) => readCellValue(invoice, columnId)
 
-const renderTableCellContent = (invoice, colId, { onInvoiceNumberClick, generatingPdfInvoiceId } = {}) => {
+const whatsappDigitsFromPhone = (phone) => {
+  const digits = String(phone || '').replace(/\D/g, '')
+  if (!digits) return ''
+  return digits.startsWith('91') ? digits : `91${digits}`
+}
+
+const buildInvoiceWhatsAppUrl = (invoice) => {
+  const phone = whatsappDigitsFromPhone(invoice?.patient_phone_number)
+  if (!phone) return ''
+  const invoiceNumber = invoice?.invoice_number || (invoice?.id != null ? `INV-${invoice.id}` : 'invoice')
+  const patientName = String(invoice?.patient_name || '').trim() || 'Customer'
+  const total =
+    invoice?.total_amount != null && Number.isFinite(Number(invoice.total_amount))
+      ? `₹${Number(invoice.total_amount).toLocaleString('en-IN', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`
+      : ''
+  const lines = [
+    `Hello ${patientName},`,
+    `Your invoice *${invoiceNumber}* is ready.`,
+    total ? `Amount: ${total}` : null,
+    invoice?.status ? `Status: ${formatStatusLabel(invoice.status)}` : null,
+    'Please find the invoice PDF attached / saved from our care desk.',
+  ].filter(Boolean)
+  return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`
+}
+
+const renderTableCellContent = (
+  invoice,
+  colId,
+  { onInvoiceNumberClick, onPatientMobileClick, generatingPdfInvoiceId } = {}
+) => {
   if (colId === 'invoice_number') {
     const num = invoice?.invoice_number
     if (!num) return '-'
@@ -626,6 +658,29 @@ const renderTableCellContent = (invoice, colId, { onInvoiceNumberClick, generati
       )
     }
     return readValue(num)
+  }
+
+  if (colId === 'patient_phone_number') {
+    const phone = String(invoice?.patient_phone_number || '').trim()
+    if (!phone) return '-'
+    if (onPatientMobileClick && whatsappDigitsFromPhone(phone)) {
+      return (
+        <button
+          type="button"
+          onClick={() => onPatientMobileClick(invoice)}
+          className="inline-flex max-w-[9rem] truncate rounded-sm font-semibold text-emerald-700 underline-offset-2 transition-colors hover:text-emerald-800 hover:underline focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1"
+          title={`Send invoice on WhatsApp to ${phone}`}
+          aria-label={`Send invoice on WhatsApp to ${phone}`}
+        >
+          {phone}
+        </button>
+      )
+    }
+    return (
+      <span className="block min-w-0 max-w-[9rem] truncate" title={phone}>
+        {phone}
+      </span>
+    )
   }
 
   if (colId === 'status' || (isStatusColumn(colId) && typeof invoice?.[colId] === 'string')) {
@@ -971,6 +1026,16 @@ const Invoices = () => {
     },
     [baseUrl]
   )
+
+  const handlePatientMobileClick = useCallback((invoice) => {
+    const waUrl = buildInvoiceWhatsAppUrl(invoice)
+    if (!waUrl) {
+      setError('Patient mobile number is missing or invalid for WhatsApp.')
+      return
+    }
+    setError('')
+    window.open(waUrl, '_blank', 'noopener,noreferrer')
+  }, [])
 
   const exportPdf = () => {
     if (!exportColumnIds.length) {
@@ -1516,6 +1581,7 @@ const Invoices = () => {
                       <td key={colId} className={`${CELL_PAD} min-w-0 align-top`}>
                         {renderTableCellContent(invoice, colId, {
                           onInvoiceNumberClick: handleInvoiceNumberClick,
+                          onPatientMobileClick: handlePatientMobileClick,
                           generatingPdfInvoiceId,
                         })}
                       </td>

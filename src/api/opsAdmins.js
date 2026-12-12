@@ -5,8 +5,8 @@ import { apiRequest } from './client'
  * - GET/POST /api/auth/ops-admins/
  * - GET/PATCH/DELETE /api/auth/ops-admins/{opsAdminId}/
  *
- * Create body (OAS):
- * { email, password, first_name, middle_name, last_name, mobile_number, is_active, role: "OPS_MANAGER" }
+ * Create body:
+ * { email, password, first_name, middle_name, last_name, mobile_number, is_active }
  */
 
 function asList(data) {
@@ -51,7 +51,7 @@ export function normalizeOpsAdmin(raw = {}) {
     phone: raw.mobile_number || raw.phone || '',
     mobile_number: raw.mobile_number || raw.phone || '',
     is_active: raw.is_active !== false,
-    role: raw.role || 'OPS_MANAGER',
+    role: raw.role != null && String(raw.role).trim() !== '' ? String(raw.role).trim() : '',
   }
 }
 
@@ -71,7 +71,6 @@ function createBody(payload = {}) {
     ...names,
     mobile_number: String(payload.mobile_number || payload.phone || '').trim(),
     is_active: payload.is_active !== false,
-    role: 'OPS_MANAGER',
   }
 }
 
