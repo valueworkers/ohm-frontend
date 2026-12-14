@@ -356,6 +356,34 @@ const formatNullableText = (value) => {
   return text || '-'
 }
 
+/** API may send booking_locality as "{\"address\": \"tbd\"}" or { address: "tbd" }. */
+const formatBookingLocality = (value) => {
+  if (value == null || value === '') return '-'
+
+  let parsed = value
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (!text) return '-'
+    if (text.startsWith('{') || text.startsWith('[')) {
+      try {
+        parsed = JSON.parse(text)
+      } catch {
+        return text
+      }
+    } else {
+      return text
+    }
+  }
+
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const address =
+      parsed.address ?? parsed.locality ?? parsed.name ?? parsed.label ?? null
+    if (address != null && String(address).trim()) return String(address).trim()
+  }
+
+  return formatNullableText(parsed)
+}
+
 const readCellValue = (patient, columnId) => {
   const value =
     columnId === 'registration_date'
@@ -363,6 +391,7 @@ const readCellValue = (patient, columnId) => {
       : patient?.[columnId]
   if (DATE_COLUMNS.has(columnId)) return formatDateValue(value)
   if (columnId === 'location_type') return formatLocationType(value)
+  if (columnId === 'booking_locality') return formatBookingLocality(value)
   if (columnId === 'gender') return formatGender(value)
   if (columnId === 'affiliate' || columnId === 'source' || columnId === 'referred_by') {
     return formatNullableText(value)
