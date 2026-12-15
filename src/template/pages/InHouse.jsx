@@ -6381,7 +6381,7 @@ const InHouse = () => {
 
     {showUpfrontPaymentModal && (
       <div
-        className="fixed inset-0 z-[210] flex items-center justify-center p-4"
+        className="fixed inset-0 z-210 flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="upfront-payment-modal-title"
