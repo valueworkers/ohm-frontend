@@ -103,7 +103,18 @@ export async function fetchPackagesByBelongsTo({
     headers,
     params,
   })
-  return asList(data)
+  const typedList = asList(data)
+  if (typedList.length > 0 || !pkgType) return typedList
+
+  // Typed filter empty — retry without package_type so OPD/IN_HOUSE mismatches still surface packages
+  const { data: untypedData } = await axios.get(`${getCareBaseUrl()}/api/billing/packages/`, {
+    headers,
+    params: {
+      object_id: objectId,
+      is_active: true,
+    },
+  })
+  return asList(untypedData)
 }
 
 /**

@@ -653,7 +653,7 @@ const LocationPackage = () => {
           ? 'CLIENT_SIDE'
           : packageType === 'venue'
             ? 'IN_HOUSE'
-            : 'IN_HOUSE';
+            : (serviceType === 'OPD' ? 'OPD' : 'IN_HOUSE')
 
       const payload = {
         object_id: objectId,
@@ -709,7 +709,7 @@ const LocationPackage = () => {
     } finally {
       setIsSavingPackage(false);
     }
-  }, [packageType, selectedVenue, selectedClientService]);
+  }, [packageType, selectedVenue, selectedClientService, serviceType]);
 
   const editPackage = useCallback(async (locationKey, serviceKey, pkgId, updatedPkg) => {
     const accessToken = localStorage.getItem('access_token');

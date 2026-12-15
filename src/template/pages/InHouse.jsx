@@ -114,6 +114,8 @@ const InHouse = () => {
   const [packagesList, setPackagesList] = useState([])
   const [isLoadingPackages, setIsLoadingPackages] = useState(false)
   const [packagesError, setPackagesError] = useState('')
+  /** True only after a packages fetch finishes — avoids opening request modal before load. */
+  const [packagesFetchDone, setPackagesFetchDone] = useState(false)
   /** Prevents duplicate GET when API returns [] (useEffect would otherwise refetch forever). */
   const lastPackagesFetchKeyRef = useRef('')
   const [clientAddress, setClientAddress] = useState('')
@@ -583,6 +585,7 @@ const InHouse = () => {
     }
     setIsLoadingPackages(true)
     setPackagesError('')
+    setPackagesFetchDone(false)
     try {
       const packagesData = await fetchPackagesByBelongsTo({
         entity: 'Venue',
@@ -599,12 +602,13 @@ const InHouse = () => {
       lastPackagesFetchKeyRef.current = ''
     } finally {
       setIsLoadingPackages(false)
+      setPackagesFetchDone(true)
       setLoadedVenueIdForPackages(String(venueId))
     }
   }, [])
 
-  // Load packages for selected service
-  const loadPackagesForService = useCallback(async (serviceId, serviceObj) => {
+  // Load packages for selected service (OPD uses package_type=OPD; inpatient uses IN_HOUSE)
+  const loadPackagesForService = useCallback(async (serviceId, serviceObj, locationType) => {
     if (!serviceId) {
       return
     }
@@ -615,17 +619,21 @@ const InHouse = () => {
       return
     }
 
+    const isOpd = locationType === 'Client Location'
+    const packageType = isOpd ? 'OPD' : 'IN_HOUSE'
+
     setIsLoadingPackages(true)
     setPackagesError('')
+    setPackagesFetchDone(false)
 
     try {
       const packagesData = await fetchPackagesByBelongsTo({
         entity: 'service',
         id: serviceId,
-        packageType: 'IN_HOUSE',
+        packageType,
       })
       setPackagesList(packagesData)
-      lastPackagesFetchKeyRef.current = `service:${serviceId}`
+      lastPackagesFetchKeyRef.current = `service:${serviceId}:${packageType}`
     } catch (err) {
       console.error('Error fetching packages:', err)
       const msg = err.response?.data?.message ?? err.response?.data?.detail ?? err.message ?? 'Failed to fetch packages'
@@ -634,6 +642,7 @@ const InHouse = () => {
       lastPackagesFetchKeyRef.current = ''
     } finally {
       setIsLoadingPackages(false)
+      setPackagesFetchDone(true)
     }
   }, [])
 
@@ -646,9 +655,11 @@ const InHouse = () => {
     }
   }, [currentStep, selectedLocationId, selectedLocationType, servicesList.length, isLoadingServices, serviceError, loadServicesForLocation])
 
-  // Load packages when Step 2 (service & package) is active — same for both In House types
+  // Load packages when Step 2 (service & package) is active — OPD: by service; inpatient venue path uses loadPackagesForVenue
   useEffect(() => {
     const hasServiceAndLocation = selectedService && selectedLocationId
+    const isOpd = selectedLocationType === 'Client Location'
+    const packageType = isOpd ? 'OPD' : 'IN_HOUSE'
 
     if (
       currentStep === 3 &&
@@ -657,16 +668,16 @@ const InHouse = () => {
       !isLoadingPackages &&
       !packagesError
     ) {
-      const fetchKey = `service:${selectedService}`
+      const fetchKey = `service:${selectedService}:${packageType}`
       if (lastPackagesFetchKeyRef.current === fetchKey) {
         return
       }
       const serviceObj = servicesList.find(s => String(s.id) === String(selectedService))
-      loadPackagesForService(selectedService, serviceObj).catch(err => {
+      loadPackagesForService(selectedService, serviceObj, selectedLocationType).catch(err => {
         console.error('useEffect: Error loading packages', err)
       })
     }
-  }, [currentStep, selectedService, selectedLocationId, servicesList, packagesList.length, isLoadingPackages, packagesError, loadPackagesForService])
+  }, [currentStep, selectedService, selectedLocationId, selectedLocationType, servicesList, packagesList.length, isLoadingPackages, packagesError, loadPackagesForService])
 
   const visiblePackages = useMemo(
     () => packagesList.filter((pkg) => pkg.is_active !== false),
@@ -700,7 +711,7 @@ const InHouse = () => {
       setPackageRequestErrors({})
       return
     }
-    if (!selectedService || !selectedLocationId || isLoadingPackages || packagesError) {
+    if (!selectedService || !selectedLocationId || isLoadingPackages || packagesError || !packagesFetchDone) {
       setShowNoPackageRequestModal(false)
       return
     }
@@ -709,7 +720,7 @@ const InHouse = () => {
     } else {
       setShowNoPackageRequestModal(false)
     }
-  }, [currentStep, selectedService, selectedLocationId, isLoadingPackages, packagesError, visiblePackages.length])
+  }, [currentStep, selectedService, selectedLocationId, isLoadingPackages, packagesError, packagesFetchDone, visiblePackages.length])
 
   useEffect(() => {
     if (!showNoPackageRequestModal) return undefined
@@ -2342,6 +2353,8 @@ const InHouse = () => {
     setServiceError('')
     setPackagesList([])
     setPackagesError('')
+    setPackagesFetchDone(false)
+    lastPackagesFetchKeyRef.current = ''
     setShowMoreFacilities(false)
     setLocations([])
     setVenues([])
@@ -2378,6 +2391,8 @@ const InHouse = () => {
     setHourlyTimeByDate({})
     setPackagesList([])
     setPackagesError('')
+    setPackagesFetchDone(false)
+    lastPackagesFetchKeyRef.current = ''
     
     // Move to Step 2 (service selection)
     setCurrentStep(3)
@@ -2407,6 +2422,7 @@ const InHouse = () => {
     setPackagesList([])
     lastPackagesFetchKeyRef.current = ''
     setPackagesError('')
+    setPackagesFetchDone(false)
     setPackageRequestSubmitted(false)
     setPackageRequestErrors({})
     setPackageRequestForm({
@@ -2436,6 +2452,7 @@ const InHouse = () => {
     setPackagesError('')
     setPackagesList([])
     lastPackagesFetchKeyRef.current = ''
+    setPackagesFetchDone(false)
     setPackageRequestSubmitted(false)
     setPackageRequestErrors({})
     setPackageRequestForm({
@@ -2446,7 +2463,7 @@ const InHouse = () => {
     })
 
     try {
-      await loadPackagesForService(serviceId, serviceObj)
+      await loadPackagesForService(serviceId, serviceObj, selectedLocationType)
     } catch (err) {
       console.error('handleServiceSelect: Error loading packages', err)
     }
@@ -3692,6 +3709,8 @@ const InHouse = () => {
                                     setHourlyTimeByDate({})
                                     setPackagesList([])
                                     setPackagesError('')
+                                    setPackagesFetchDone(false)
+                                    lastPackagesFetchKeyRef.current = ''
                                   }}
                                   className="w-full p-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white text-gray-900"
                                 >
@@ -3887,7 +3906,7 @@ const InHouse = () => {
                               onClick={() => {
                                 if (selectedService) {
                                   const serviceObj = servicesList.find(s => String(s.id) === String(selectedService))
-                                  loadPackagesForService(selectedService, serviceObj)
+                                  loadPackagesForService(selectedService, serviceObj, selectedLocationType)
                                 }
                               }}
                               className="mt-2 text-sm text-red-700 underline hover:text-red-900"
