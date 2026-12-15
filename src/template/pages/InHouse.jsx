@@ -7,6 +7,7 @@ import AlertModal from '../components/AlertModal'
 import { createPatientDocument } from '../api/ermPatientRecordsApi'
 import {
   createBillingBooking,
+  createContactBooking,
   fetchPackagesByBelongsTo,
   fetchPatientAvailability,
   fetchPublicServiceDropdown,
@@ -2487,10 +2488,10 @@ const InHouse = () => {
 
     try {
       setIsSubmittingPackageRequest(true)
-      await axios.post(`${import.meta.env.VITE_BASEURL_CARE}/booking/contact-bookings/`, {
+      await createContactBooking({
         patient: Number(patientId),
-        address: fallbackAddress,
         service: Number(serviceId),
+        address: fallbackAddress,
         start_date: packageRequestForm.durationStartDate,
         end_date: packageRequestForm.durationEndDate,
         description: packageRequestForm.description.trim(),
@@ -2501,6 +2502,7 @@ const InHouse = () => {
       const message =
         apiError?.response?.data?.message ||
         apiError?.response?.data?.detail ||
+        apiError?.message ||
         'Failed to submit service request. Please try again.'
       setPackageRequestErrors((prev) => ({ ...prev, submit: String(message) }))
     } finally {

@@ -59,6 +59,46 @@ const resolveContactBookingId = (booking) => {
   return Number.isFinite(id) ? id : null
 }
 
+const resolveEnquiryPackageType = (booking) => {
+  const raw = String(
+    booking?.service?.service_type ||
+      booking?.service_type ||
+      booking?.booking_type ||
+      booking?.package_type ||
+      ''
+  )
+    .trim()
+    .toUpperCase()
+  if (raw.includes('CLIENT')) return 'CLIENT_SIDE'
+  if (raw.includes('OPD')) return 'OPD'
+  if (raw.includes('IN_HOUSE') || raw.includes('INHOUSE')) return 'IN_HOUSE'
+
+  const name = String(booking?.service?.name || booking?.service_name || '').toUpperCase()
+  if (name.includes('CLIENT')) return 'CLIENT_SIDE'
+  if (name.includes('OPD')) return 'OPD'
+  return 'IN_HOUSE'
+}
+
+const formatMoney2 = (value) => {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '0.00'
+  return n.toFixed(2)
+}
+
+const formatPackageApiError = (apiError) => {
+  const data = apiError?.response?.data
+  if (!data) return apiError?.message || 'Unable to create package.'
+  if (typeof data === 'string') return data
+  if (data.detail) return String(data.detail)
+  if (data.message) return String(data.message)
+  const fieldParts = Object.entries(data).flatMap(([key, value]) => {
+    if (Array.isArray(value)) return value.map((msg) => `${key}: ${msg}`)
+    if (value != null && value !== '') return [`${key}: ${value}`]
+    return []
+  })
+  return fieldParts.join(' ') || 'Unable to create package.'
+}
+
 const resolvePackageType = (pkg) =>
   pkg?.package_type || pkg?.type || pkg?.belongs_to_type || 'N/A'
 
@@ -237,7 +277,7 @@ const PackageEnquire = () => {
     setError('')
     try {
       const token = localStorage.getItem('access_token')
-      const targetUrl = requestUrl || `${baseUrl}/booking/contact-bookings/`
+      const targetUrl = requestUrl || `${baseUrl}/api/billing/contact-bookings/`
       const response = await axios.get(targetUrl, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       })
@@ -385,9 +425,10 @@ const PackageEnquire = () => {
     try {
       const token = localStorage.getItem('access_token')
       const response = await axios.get(
-        `${baseUrl}/booking/packages/by_belongs_to/?id=${serviceId}&entity=service`,
+        `${baseUrl}/api/billing/packages/by_belongs_to/`,
         {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          params: { entity: 'service', id: serviceId },
         }
       )
       const packages = extractPackages(response.data)
@@ -426,8 +467,9 @@ const PackageEnquire = () => {
     setVenueError('')
     try {
       const token = localStorage.getItem('access_token')
-      const response = await axios.get(`${baseUrl}/management/services/${serviceId}/venues/`, {
+      const response = await axios.get(`${baseUrl}/api/catalog/venues/`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        params: { page_size: 100 },
       })
       const venues = extractVenues(response.data)
       setServiceVenues(venues)
@@ -509,7 +551,7 @@ const PackageEnquire = () => {
     setDeletingContactBookingId(contactBookingId)
     setError('')
     try {
-      await axios.delete(`${baseUrl}/booking/contact-bookings/${contactBookingId}/`, {
+      await axios.delete(`${baseUrl}/api/billing/contact-bookings/${contactBookingId}/`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       })
       if (selectedBooking && resolveContactBookingId(selectedBooking) === contactBookingId) {
@@ -651,7 +693,7 @@ const PackageEnquire = () => {
 
     setIsSubmittingBooking(true)
     try {
-      await axios.post(`${baseUrl}/booking/bookings/`, payload, {
+      await axios.post(`${baseUrl}/api/billing/bookings/`, payload, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
@@ -659,7 +701,7 @@ const PackageEnquire = () => {
       })
 
       if (contactBookingId) {
-        await axios.delete(`${baseUrl}/booking/contact-bookings/${contactBookingId}/`, {
+        await axios.delete(`${baseUrl}/api/billing/contact-bookings/${contactBookingId}/`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         })
       }
@@ -702,24 +744,32 @@ const PackageEnquire = () => {
       const token = localStorage.getItem('access_token')
       const payload = {
         object_id: serviceId,
-        name: createPackageForm.name,
-        description: createPackageForm.description,
-        price: Number(createPackageForm.price || 0),
-        registration_fees: Number(createPackageForm.registrationFees || 0),
-        period: createPackageForm.period,
+        name: String(createPackageForm.name || '').trim(),
+        description: String(createPackageForm.description || '').trim(),
+        price: formatMoney2(createPackageForm.price),
+        registration_fees: formatMoney2(createPackageForm.registrationFees),
+        period: String(createPackageForm.period || 'DAILY').toUpperCase(),
+        package_type: resolveEnquiryPackageType(selectedBooking),
         belongs_to_type: 'service',
       }
-      await axios.post(`${baseUrl}/booking/packages/`, payload, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      // Never send owner — BE derives it from the auth token / tenant.
+      delete payload.owner
+      await axios.post(`${baseUrl}/api/billing/packages/`, payload, {
+        headers: token
+          ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+          : { 'Content-Type': 'application/json' },
       })
       await fetchPackagesByService(serviceId)
       setShowCreatePackageForm(false)
+      setCreatePackageForm({
+        name: '',
+        description: '',
+        price: '',
+        registrationFees: '',
+        period: 'DAILY',
+      })
     } catch (apiError) {
-      const message =
-        apiError.response?.data?.detail ||
-        apiError.response?.data?.message ||
-        'Unable to create package.'
-      setCreatePackageError(message)
+      setCreatePackageError(formatPackageApiError(apiError))
     } finally {
       setIsCreatingPackage(false)
     }

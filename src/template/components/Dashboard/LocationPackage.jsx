@@ -646,18 +646,28 @@ const LocationPackage = () => {
       }
       
       const registrationFees = Number(pkg.registration_fees ?? pkg.registration_fee) || 0;
+      const priceNumber = Number(pkg.price) || 0;
+      const belongsToType = packageType === 'venue' ? 'venue' : 'service';
+      const packageTypeValue =
+        packageType === 'client'
+          ? 'CLIENT_SIDE'
+          : packageType === 'venue'
+            ? 'IN_HOUSE'
+            : 'IN_HOUSE';
 
       const payload = {
         object_id: objectId,
         name: pkg.name ?? '',
         description: pkg.description ?? pkg.desc ?? '',
-        price: Number(pkg.price) || 0,
-        registration_fees: registrationFees,
+        price: priceNumber.toFixed(2),
+        registration_fees: registrationFees.toFixed(2),
         period: String(pkg.period ?? 'DAILY').toUpperCase(),
-        belongs_to_type: 'service',
+        package_type: packageTypeValue,
+        belongs_to_type: belongsToType,
       };
+      delete payload.owner;
       const response = await axios.post(`${baseUrl()}/api/billing/packages/`, payload, {
-        headers: { Authorization: `Bearer ${accessToken}` },
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       });
       const created = response.data;
       const normalized = {

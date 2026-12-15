@@ -157,3 +157,61 @@ export async function submitUpfrontPayment({
   )
   return data
 }
+
+/**
+ * Contact bookings (no-package service requests)
+ * POST /api/billing/contact-bookings/
+ * Body: { patient, service, address, start_date, end_date, description }
+ */
+export async function createContactBooking(payload = {}) {
+  const { data } = await axios.post(
+    `${getCareBaseUrl()}/api/billing/contact-bookings/`,
+    {
+      patient: Number(payload.patient),
+      service: Number(payload.service),
+      address: String(payload.address || '').trim(),
+      start_date: String(payload.start_date || '').trim(),
+      end_date: String(payload.end_date || '').trim(),
+      description: String(payload.description || '').trim(),
+    },
+    { headers: authHeaders(true) },
+  )
+  return data
+}
+
+/** GET /api/billing/contact-bookings/ */
+export async function listContactBookings(params = {}) {
+  const { data } = await axios.get(`${getCareBaseUrl()}/api/billing/contact-bookings/`, {
+    headers: authHeaders(),
+    params,
+  })
+  return data
+}
+
+/** GET /api/billing/contact-bookings/{id}/ */
+export async function getContactBooking(contactBookingId) {
+  const { data } = await axios.get(
+    `${getCareBaseUrl()}/api/billing/contact-bookings/${contactBookingId}/`,
+    { headers: authHeaders() },
+  )
+  return data
+}
+
+/** PATCH /api/billing/contact-bookings/{id}/ */
+export async function updateContactBooking(contactBookingId, payload) {
+  const { data } = await axios.patch(
+    `${getCareBaseUrl()}/api/billing/contact-bookings/${contactBookingId}/`,
+    payload,
+    { headers: authHeaders(true) },
+  )
+  return data
+}
+
+/** DELETE /api/billing/contact-bookings/{id}/ */
+export async function deleteContactBooking(contactBookingId) {
+  const { data } = await axios.delete(
+    `${getCareBaseUrl()}/api/billing/contact-bookings/${contactBookingId}/`,
+    { headers: authHeaders() },
+  )
+  return data
+}
