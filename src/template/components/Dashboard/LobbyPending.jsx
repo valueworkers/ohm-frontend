@@ -130,6 +130,8 @@ const MAIN_TABLE_COLUMNS = [
   { id: 'patientMobile', label: 'Patient mobile' },
   { id: 'serviceSelected', label: 'Service selected' },
   { id: 'packageSelected', label: 'Package selected' },
+  { id: 'venueName', label: 'Venue' },
+  { id: 'locality', label: 'Locality' },
   { id: 'startDate', label: 'Start date' },
   { id: 'endDate', label: 'End date' },
   { id: 'actions', label: 'Actions' },
@@ -634,6 +636,28 @@ const LobbyPending = () => {
                         if (colId === 'patientMobile') return <td key={colId} className="px-2 py-1 text-slate-700 whitespace-nowrap">{order.patient?.mobile || order.patient?.phone || '-'}</td>
                         if (colId === 'serviceSelected') return <td key={colId} className="px-2 py-1 text-slate-700 whitespace-nowrap">{getPrimaryServiceLabel(order)}</td>
                         if (colId === 'packageSelected') return <td key={colId} className="px-2 py-1 text-slate-700 whitespace-nowrap">{order.package_name || 'Not selected'}</td>
+                        if (colId === 'venueName') {
+                          const venueLabel =
+                            toLocationDisplayText(order.venue_name) ||
+                            toLocationDisplayText(order.venue?.name) ||
+                            ''
+                          return (
+                            <td key={colId} className="px-2 py-1 text-slate-700 whitespace-nowrap" title={venueLabel || undefined}>
+                              {venueLabel || '-'}
+                            </td>
+                          )
+                        }
+                        if (colId === 'locality') {
+                          const localityLabel =
+                            toLocationDisplayText(order.locality) ||
+                            toLocationDisplayText(order.location_locality) ||
+                            ''
+                          return (
+                            <td key={colId} className="px-2 py-1 text-slate-700 whitespace-nowrap" title={localityLabel || undefined}>
+                              {localityLabel || '-'}
+                            </td>
+                          )
+                        }
                         if (colId === 'startDate') return <td key={colId} className="px-2 py-1 whitespace-nowrap">{formatDateOnly(order.start_datetime)}</td>
                         if (colId === 'endDate') return <td key={colId} className="px-2 py-1 whitespace-nowrap">{formatDateOnly(order.end_datetime)}</td>
                         if (colId === 'actions') {
