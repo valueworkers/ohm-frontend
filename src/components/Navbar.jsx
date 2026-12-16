@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { clearAuthSession, getAuthSession, isSuperAdmin } from '../api/auth'
+import {
+  clearAuthSession,
+  getAuthSession,
+  isSuperAdmin,
+  logout as apiLogout,
+} from '../api/auth'
 import { SESSION_EVENT } from '../api/session'
 import './Navbar.css'
 
@@ -57,7 +62,11 @@ function Navbar() {
     setIsLoggingOut(true)
     setIsMenuOpen(false)
     try {
-      await new Promise((resolve) => window.setTimeout(resolve, 500))
+      try {
+        await apiLogout()
+      } catch {
+        // Always clear local session even if logout API fails.
+      }
       clearAuthSession()
       setSession(null)
       navigate('/login', { replace: true })

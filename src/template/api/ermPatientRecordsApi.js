@@ -1,5 +1,7 @@
 import axios from 'axios';
 import { ERM_PATIENT_RECORDS_LOCAL_KEY } from '../constants/ermStorage';
+import api from './axiosClient';
+import { getTenantHeaders } from '../../utils/tenantHeader';
 
 /**
  * ERM patient-record API (Django / care backend).
@@ -35,57 +37,104 @@ export const resolveCareApiPageUrl = (href) => {
   return `${base}${raw.startsWith('/') ? raw : `/${raw}`}`;
 };
 
-const buildPatientDocumentsPageUrl = (patientId, page, pageSize, titleSearch) => {
+/** Apply list filters from GET /api/billing/patient-documents/ */
+const applyPatientDocumentListParams = (searchParams, filters = {}) => {
+  const setOrDelete = (key, value) => {
+    const v = value == null ? '' : String(value).trim();
+    if (v) searchParams.set(key, v);
+    else searchParams.delete(key);
+  };
+
+  setOrDelete('patient', filters.patientId);
+  setOrDelete('title__icontains', filters.titleSearch);
+  setOrDelete('title', filters.titleExact);
+  setOrDelete('uploaded_by', filters.uploadedBy);
+  setOrDelete('search', filters.search);
+  setOrDelete('ordering', filters.ordering);
+  setOrDelete('created_at__date', filters.createdAtDate);
+  setOrDelete('created_at__gte', filters.createdAtGte);
+  setOrDelete('created_at__lte', filters.createdAtLte);
+  setOrDelete('updated_at__date', filters.updatedAtDate);
+  setOrDelete('updated_at__gte', filters.updatedAtGte);
+  setOrDelete('updated_at__lte', filters.updatedAtLte);
+};
+
+const buildPatientDocumentsPageUrl = (patientId, page, pageSize, filters = {}) => {
   const base = getBase();
   const built = new URL(`${base}/api/billing/patient-documents/`);
-  const id = String(patientId ?? '').trim();
-  if (id) built.searchParams.set('patient', id);
   built.searchParams.set('page', String(page));
   built.searchParams.set('page_size', String(pageSize));
-  const title = String(titleSearch ?? '').trim();
-  if (title) built.searchParams.set('title__icontains', title);
+  applyPatientDocumentListParams(built.searchParams, {
+    ...filters,
+    patientId: patientId || filters.patientId,
+  });
   return built.toString();
 };
 
-/** Keep optional patient + title filter on API pagination links. */
-const normalizePatientDocumentsPageUrl = (pageUrl, patientId, titleSearch) => {
+/** Keep list filters on API pagination links. */
+const normalizePatientDocumentsPageUrl = (pageUrl, filters = {}) => {
   const resolved = resolveCareApiPageUrl(pageUrl);
   if (!resolved) return null;
   try {
     const u = new URL(resolved);
-    const id = String(patientId ?? '').trim();
-    if (id) u.searchParams.set('patient', id);
-    else u.searchParams.delete('patient');
-    const title = String(titleSearch ?? '').trim();
-    if (title) u.searchParams.set('title__icontains', title);
-    else u.searchParams.delete('title__icontains');
+    applyPatientDocumentListParams(u.searchParams, filters);
     return u.toString();
   } catch {
     return resolved;
   }
 };
 
-const resolvePatientDocumentsPagination = (data, { page, pageSize, patientId, titleSearch }) => {
+const pageFromUrl = (href) => {
+  const raw = String(href || '').trim();
+  if (!raw) return null;
+  try {
+    const u = new URL(raw, 'https://local.invalid');
+    const p = Number(u.searchParams.get('page'));
+    return Number.isFinite(p) && p > 0 ? p : null;
+  } catch {
+    return null;
+  }
+};
+
+const resolvePatientDocumentsPagination = (
+  data,
+  { page, pageSize, filters = {}, requestUrl } = {}
+) => {
   const results = normalizeList(data);
   const pageSizeNum = Number(pageSize) || PATIENT_DOCUMENTS_PAGE_SIZE;
   const count = Number(data?.count ?? results.length) || 0;
-  const current_page = Math.max(1, Number(data?.current_page ?? page) || 1);
   const apiTotalPages = Number(data?.total_pages);
   const total_pages =
     apiTotalPages > 0 ? apiTotalPages : Math.max(1, Math.ceil(count / pageSizeNum) || 1);
 
-  const title = String(titleSearch ?? '').trim();
-  let next = normalizePatientDocumentsPageUrl(data?.next, patientId, title);
-  let previous = normalizePatientDocumentsPageUrl(data?.previous, patientId, title);
+  const fromApi = Number(data?.current_page);
+  const fromRequest = pageFromUrl(requestUrl);
+  const fromArg = Number(page);
+  const current_page = Math.max(
+    1,
+    (Number.isFinite(fromApi) && fromApi > 0 ? fromApi : null) ||
+      fromRequest ||
+      (Number.isFinite(fromArg) && fromArg > 0 ? fromArg : null) ||
+      1
+  );
+
+  // Prefer API next/previous links; keep page query intact.
+  let next = data?.next
+    ? normalizePatientDocumentsPageUrl(data.next, filters) || resolveCareApiPageUrl(data.next)
+    : null;
+  let previous = data?.previous
+    ? normalizePatientDocumentsPageUrl(data.previous, filters) ||
+      resolveCareApiPageUrl(data.previous)
+    : null;
 
   if (!next && current_page < total_pages) {
-    next = buildPatientDocumentsPageUrl(patientId, current_page + 1, pageSizeNum, title);
+    next = buildPatientDocumentsPageUrl(filters.patientId, current_page + 1, pageSizeNum, filters);
   }
   if (!previous && current_page > 1) {
-    previous = buildPatientDocumentsPageUrl(patientId, current_page - 1, pageSizeNum, title);
+    previous = buildPatientDocumentsPageUrl(filters.patientId, current_page - 1, pageSizeNum, filters);
   }
-  if (current_page <= 1) previous = null;
-  if (current_page >= total_pages) next = null;
+  if (!data?.previous && current_page <= 1) previous = null;
+  if (!data?.next && current_page >= total_pages) next = null;
 
   return { count, total_pages, current_page, next, previous };
 };
@@ -95,7 +144,22 @@ const getToken = () => localStorage.getItem('access_token');
 const authHeaders = () => {
   const token = getToken();
   if (!token) throw new Error('Authorization token missing. Please log in again.');
-  return { Authorization: `Bearer ${token}` };
+  return { Authorization: `Bearer ${token}`, ...getTenantHeaders() };
+};
+
+/** Absolute care URL → path+query for the tenant api client. */
+const toCareApiPath = (absoluteOrPath) => {
+  const raw = String(absoluteOrPath || '').trim();
+  if (!raw) return '';
+  if (!/^https?:\/\//i.test(raw)) {
+    return raw.replace(/^\//, '');
+  }
+  try {
+    const u = new URL(raw);
+    return `${u.pathname.replace(/^\//, '')}${u.search}`;
+  } catch {
+    return raw.replace(/^\//, '');
+  }
 };
 
 const recordsMode = () => {
@@ -137,8 +201,8 @@ export async function searchPatients({
   pageSize = PATIENT_SEARCH_PAGE_SIZE,
   page = 1,
   url: pageUrl,
+  ordering = 'first_name',
 } = {}) {
-  const base = getBase();
   const empty = {
     results: [],
     count: 0,
@@ -147,26 +211,29 @@ export async function searchPatients({
     current_page: 1,
     total_pages: 1,
   };
-  if (!base) return empty;
 
   const q = String(search || '').trim();
-  let requestUrl = String(pageUrl || '').trim();
-  if (!requestUrl) {
-    const built = new URL(`${base}/api/billing/patients/`);
-    if (q) {
-      built.searchParams.set('search', q);
-    } else {
-      built.searchParams.set('page_size', String(pageSize));
-      built.searchParams.set('page', String(page));
-    }
-    requestUrl = built.toString();
+  const order = String(ordering || '').trim() || 'first_name';
+  const pageSizeNum = Number(pageSize) || PATIENT_SEARCH_PAGE_SIZE;
+
+  let data;
+  const nextPath = toCareApiPath(pageUrl);
+  if (nextPath) {
+    const { data: pageData } = await api.get(nextPath);
+    data = pageData || {};
+  } else {
+    const params = {
+      page,
+      page_size: pageSizeNum,
+      ordering: order,
+    };
+    if (q) params.search = q;
+    const { data: listData } = await api.get('api/billing/patients/', { params });
+    data = listData || {};
   }
 
-  const res = await axios.get(requestUrl, { headers: authHeaders() });
-  const data = res.data || {};
   const results = normalizeList(data);
   const count = Number(data.count ?? results.length) || 0;
-  const pageSizeNum = Number(pageSize) || PATIENT_SEARCH_PAGE_SIZE;
   const current_page = Math.max(1, Number(data.current_page ?? page) || 1);
   const total_pages =
     Number(data.total_pages) > 0
@@ -175,10 +242,12 @@ export async function searchPatients({
 
   let next = resolveCareApiPageUrl(data.next);
   if (!next && !q && current_page < total_pages) {
-    const built = new URL(`${base}/api/billing/patients/`);
-    built.searchParams.set('page_size', String(pageSizeNum));
-    built.searchParams.set('page', String(current_page + 1));
-    next = built.toString();
+    const params = new URLSearchParams({
+      page: String(current_page + 1),
+      page_size: String(pageSizeNum),
+      ordering: order,
+    });
+    next = `api/billing/patients/?${params.toString()}`;
   }
   if (current_page >= total_pages) next = null;
 
@@ -264,19 +333,38 @@ const pagesFromApiRow = (row) => {
   return [{ id: `api-page-${row?.id}`, dataUrl: fileUrl, fileName, mimeType: mimeFromFileName(fileName) }];
 };
 
+const patientNameFromRow = (row = {}) => {
+  const nested = row.patient;
+  const fromNested =
+    nested && typeof nested === 'object'
+      ? [nested.first_name, nested.last_name].filter(Boolean).join(' ').trim() ||
+        nested.full_name ||
+        nested.name ||
+        ''
+      : '';
+  return String(
+    row.patient_name || row.patient_full_name || fromNested || ''
+  ).trim();
+};
+
 /** GET /api/billing/patients/{id}/documents/ — paginated patient file list. */
 export function mapPatientDocumentFromApi(row) {
   const pages = pagesFromApiRow(row);
   const fileUrl = pages[0]?.dataUrl || String(row?.file || '').trim();
+  const patient =
+    row?.patient != null && typeof row.patient === 'object'
+      ? row.patient.id ?? row.patient.pk ?? row.patient.patient_id
+      : row?.patient;
   return {
     source: 'api',
     id: row?.id,
-    patient: row?.patient,
-    title: String(row?.title || '').trim() || 'Document',
+    patient,
+    patientName: patientNameFromRow(row),
+    title: String(row?.title || row?.name || '').trim() || 'Document',
     fileUrl,
     uploadedBy: row?.uploaded_by,
     uploadedByName: String(row?.uploaded_by_name || '').trim(),
-    remarks: String(row?.remarks || '').trim(),
+    remarks: String(row?.remarks || row?.document_type || '').trim(),
     createdAt: row?.created_at,
     updatedAt: row?.updated_at,
     pages,
@@ -315,36 +403,90 @@ export function formatPatientDocumentUploadError(error) {
 
 export async function fetchPatientDocuments(
   patientPk,
-  { page = 1, pageSize = PATIENT_DOCUMENTS_PAGE_SIZE, url: pageUrl, titleSearch } = {}
+  {
+    page = 1,
+    pageSize = PATIENT_DOCUMENTS_PAGE_SIZE,
+    url: pageUrl,
+    titleSearch,
+    ordering,
+    search,
+    createdAtGte,
+    createdAtLte,
+    createdAtDate,
+    updatedAtGte,
+    updatedAtLte,
+    updatedAtDate,
+    uploadedBy,
+    titleExact,
+  } = {}
 ) {
-  const base = getBase();
-  if (!base) throw new Error('Set VITE_BASEURL_CARE to load patient documents.');
   const id = String(patientPk ?? '').trim();
   const title = String(titleSearch ?? '').trim();
-  if (!id && !title && !String(pageUrl || '').trim()) {
-    throw new Error('Patient or title search is required.');
-  }
-
-  let requestUrl = String(pageUrl || '').trim();
-  if (!requestUrl) {
-    requestUrl = buildPatientDocumentsPageUrl(
-      id,
-      page,
-      pageSize || PATIENT_DOCUMENTS_PAGE_SIZE,
-      title
-    );
-  } else {
-    requestUrl = normalizePatientDocumentsPageUrl(pageUrl, id, title) || requestUrl;
-  }
-
-  const res = await axios.get(requestUrl, { headers: authHeaders() });
-  const data = res.data || {};
-  const results = normalizeList(data).map(mapPatientDocumentFromApi);
-  const pagination = resolvePatientDocumentsPagination(data, {
-    page,
-    pageSize,
+  const filters = {
     patientId: id,
     titleSearch: title,
+    titleExact,
+    ordering: String(ordering ?? '').trim(),
+    search: String(search ?? '').trim(),
+    createdAtGte,
+    createdAtLte,
+    createdAtDate,
+    updatedAtGte,
+    updatedAtLte,
+    updatedAtDate,
+    uploadedBy,
+  };
+  const hasDateFilter = Boolean(
+    filters.createdAtGte ||
+      filters.createdAtLte ||
+      filters.createdAtDate ||
+      filters.updatedAtGte ||
+      filters.updatedAtLte ||
+      filters.updatedAtDate
+  );
+  if (!id && !title && !filters.search && !hasDateFilter && !String(pageUrl || '').trim()) {
+    throw new Error('Patient, title, search, or date filter is required.');
+  }
+
+  const params = {
+    page,
+    page_size: pageSize || PATIENT_DOCUMENTS_PAGE_SIZE,
+  };
+  if (id) params.patient = id;
+  if (title) params.title__icontains = title;
+  if (filters.titleExact) params.title = String(filters.titleExact).trim();
+  if (filters.search) params.search = filters.search;
+  if (filters.ordering) params.ordering = filters.ordering;
+  if (filters.uploadedBy) params.uploaded_by = String(filters.uploadedBy).trim();
+  if (filters.createdAtDate) params['created_at__date'] = filters.createdAtDate;
+  if (filters.createdAtGte) params['created_at__gte'] = filters.createdAtGte;
+  if (filters.createdAtLte) params['created_at__lte'] = filters.createdAtLte;
+  if (filters.updatedAtDate) params['updated_at__date'] = filters.updatedAtDate;
+  if (filters.updatedAtGte) params['updated_at__gte'] = filters.updatedAtGte;
+  if (filters.updatedAtLte) params['updated_at__lte'] = filters.updatedAtLte;
+
+  let data;
+  let requestUrl = '';
+  const nextPath = toCareApiPath(pageUrl);
+  if (nextPath) {
+    const patched = normalizePatientDocumentsPageUrl(pageUrl, filters);
+    requestUrl = toCareApiPath(patched || nextPath);
+    const { data: pageData } = await api.get(requestUrl);
+    data = pageData || {};
+  } else {
+    requestUrl = `api/billing/patient-documents/?${new URLSearchParams(
+      Object.entries(params).map(([k, v]) => [k, String(v)])
+    ).toString()}`;
+    const { data: listData } = await api.get('api/billing/patient-documents/', { params });
+    data = listData || {};
+  }
+
+  const results = normalizeList(data).map(mapPatientDocumentFromApi);
+  const pagination = resolvePatientDocumentsPagination(data, {
+    page: pageFromUrl(requestUrl) || page,
+    pageSize,
+    filters,
+    requestUrl,
   });
   return { results, ...pagination };
 }

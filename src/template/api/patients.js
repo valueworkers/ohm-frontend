@@ -39,9 +39,11 @@ export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 
 export const patientFullName = (row = {}) =>
   [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
-  row.full_name ||
-  row.name ||
-  row.email ||
+  str(row.full_name) ||
+  str(row.name) ||
+  str(row.patient_name) ||
+  str(row.label) ||
+  str(row.email) ||
   (row.id ? `Patient #${row.id}` : '—')
 
 const addressToString = (row = {}) => {
@@ -72,13 +74,27 @@ export const normalizePatient = (row = {}) => {
   const last = str(row.last_name)
   const address = addressToString(row)
   const gender = str(row.gender).toLowerCase() || 'male'
+  // Dropdown often returns { id, name } only — keep that name.
+  const displayName = patientFullName({
+    first_name: first,
+    last_name: last,
+    full_name: row.full_name,
+    name: row.name,
+    patient_name: row.patient_name,
+    label: row.label,
+    email: row.email,
+    id: row.id,
+  })
   return {
     ...row,
     id: String(row.id ?? ''),
     patient_id: str(row.patient_id || row.id),
     first_name: first,
     last_name: last,
-    full_name: str(row.full_name) || [first, last].filter(Boolean).join(' ').trim(),
+    full_name:
+      str(row.full_name) ||
+      [first, last].filter(Boolean).join(' ').trim() ||
+      str(row.name || row.patient_name || row.label),
     email: str(row.email),
     phone: str(row.phone || row.mobile_number),
     address,
@@ -109,7 +125,7 @@ export const normalizePatient = (row = {}) => {
     registration_date: row.registration_date || row.created_at || '',
     updated_at: row.updated_at || row.modified_at || '',
     registered_by: row.registered_by ?? null,
-    name: patientFullName({ first_name: first, last_name: last, email: row.email, id: row.id }),
+    name: displayName,
   }
 }
 
@@ -222,6 +238,37 @@ export const fetchPatientsDropdown = async (tenantSlug, params = {}) => {
     ...tenantOpts(tenantSlug),
   })
   return asList(data).map(normalizePatient)
+}
+
+/** Full patient list for selects — dropdown first, else paginate list API. */
+export const fetchAllPatients = async (tenantSlug, { activeOnly = false } = {}) => {
+  try {
+    const dropdown = await fetchPatientsDropdown(tenantSlug)
+    if (dropdown.length) {
+      if (!activeOnly) return dropdown
+      return dropdown.filter((p) => p.is_active !== false && p.is_deleted !== true)
+    }
+  } catch {
+    // fall through to paginated list
+  }
+
+  const all = []
+  let page = 1
+  for (let guard = 0; guard < 50; guard += 1) {
+    const res = await fetchPatients(tenantSlug, {
+      page,
+      pageSize: 200,
+      isActive: activeOnly ? true : undefined,
+      isDeleted: false,
+      ordering: 'first_name',
+    })
+    const batch = res.results || []
+    all.push(...batch)
+    if (!res.next || !batch.length) break
+    if (Number(res.count) > 0 && all.length >= Number(res.count)) break
+    page += 1
+  }
+  return all
 }
 
 /** GET /api/billing/patients/:id/ */

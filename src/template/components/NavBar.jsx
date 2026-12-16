@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import axios from 'axios'
 import { FiMail, FiPhone } from 'react-icons/fi'
 import { FaWhatsapp } from 'react-icons/fa'
 import { useFaqContacts } from '../hooks/useFaqContacts'
 import { useTenant } from '../tenantContext'
 import { hasOwnerPrivileges, isCustomer, isMasterAdmin, isOpsRole } from '../utils/authRoles'
+import { clearTenantAuthLocal, tenantLogout } from '../api/tenantAuth'
 import BrandName from './BrandName'
 import { HOME_TAGLINE } from '../constants/homeMarketing'
 import defaultBrandLogo from '../assets/vaishnavi-medicare-logo.jpg'
@@ -117,46 +117,19 @@ const NavBar = () => {
 
   const clearAuth = () => {
     localStorage.removeItem('authUser')
-    localStorage.removeItem('authTokens')
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
-    localStorage.removeItem('user_type')
-    window.dispatchEvent(new Event('auth-changed'))
+    clearTenantAuthLocal()
     setAuthUser(null)
     setUnreadNotificationCount(0)
   }
 
   const handleLogout = async () => {
-    const refresh = localStorage.getItem('refresh_token')
-    const access = localStorage.getItem('access_token')
-
-    if (refresh && access) {
-      try {
-        await axios.post(
-          `${import.meta.env.VITE_BASEURL_CARE}/accounts/logout/`,
-          { refresh_token: refresh },
-          {
-            headers: {
-              Authorization: `Bearer ${access}`,
-              'Content-Type': 'application/json',
-            },
-          }
-        )
-      } catch (error) {
-        const errorData = error?.response?.data
-        
-        // Handle blacklisted token or any other error
-        if (errorData?.code === 'token_not_valid' || errorData?.detail === 'Token is blacklisted') {
-          
-        } else {
-          console.error('Logout failed:', errorData || error.message)
-        }
-        
-        // Always proceed with clearing local auth, regardless of API error
-      }
+    try {
+      await tenantLogout()
+    } catch (error) {
+      // Always proceed with clearing local auth, regardless of API error
+      console.error('Logout failed:', error?.message || error)
     }
 
-    // Always clear auth and navigate, even if API call fails
     clearAuth()
     navigate('/')
   }

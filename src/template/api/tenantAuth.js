@@ -1,5 +1,5 @@
 import { apiRequest } from '../../api/client'
-import { writeAuthSession } from '../../api/session'
+import { clearAuthStorage, readAuthSession, writeAuthSession } from '../../api/session'
 import { getTenantHeaders, resolveCurrentTenantSlug } from '../../utils/tenantHeader'
 
 function tenantRequest(path, options = {}) {
@@ -169,4 +169,43 @@ export function isTenantAuthenticated() {
   return Boolean(
     localStorage.getItem('access_token') || localStorage.getItem('authUser')
   )
+}
+
+/** POST /api/auth/logout/ — body: { refresh } */
+export async function tenantLogout({ refresh } = {}) {
+  const token =
+    refresh ||
+    localStorage.getItem('refresh_token') ||
+    readAuthSession()?.refresh ||
+    null
+  if (!token) return null
+
+  return tenantRequest('api/auth/logout/', {
+    method: 'POST',
+    auth: true,
+    body: JSON.stringify({ refresh: token }),
+  })
+}
+
+/** POST /api/auth/change-password/ — body: { old_password, new_password } */
+export async function tenantChangePassword({ oldPassword, newPassword } = {}) {
+  return tenantRequest('api/auth/change-password/', {
+    method: 'POST',
+    auth: true,
+    body: JSON.stringify({
+      old_password: String(oldPassword || ''),
+      new_password: String(newPassword || ''),
+    }),
+  })
+}
+
+/** Clear template + platform auth keys after logout / password change. */
+export function clearTenantAuthLocal() {
+  clearAuthStorage()
+  localStorage.removeItem('authUser')
+  localStorage.removeItem('authTokens')
+  localStorage.removeItem('access_token')
+  localStorage.removeItem('refresh_token')
+  localStorage.removeItem('user_type')
+  window.dispatchEvent(new Event('auth-changed'))
 }

@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FiCamera, FiUser, FiMail, FiPhone, FiMapPin, FiSave, FiEye, FiEyeOff } from 'react-icons/fi'
-import axios from 'axios'
 import { getMyProfile, updateMyProfile } from '../api/profileApi'
+import {
+  clearTenantAuthLocal,
+  tenantChangePassword,
+  tenantLogout,
+} from '../api/tenantAuth'
 import { compressFileForUpload } from '../utils/compressUploadFiles'
 
 const CustomizeProfile = () => {
@@ -148,38 +152,32 @@ const CustomizeProfile = () => {
       setIsChangingPassword(true)
       setChangePasswordStatus({ type: '', message: '' })
 
-      await axios.post(
-        `${import.meta.env.VITE_BASEURL_CARE}/api/change-password/`,
-        {
-          old_password: passwordForm.oldPassword,
-          new_password: passwordForm.newPassword,
-          new_password_confirm: passwordForm.confirmPassword,
-        },
-        { headers: { Authorization: `Bearer ${access}` } }
-      )
+      await tenantChangePassword({
+        oldPassword: passwordForm.oldPassword,
+        newPassword: passwordForm.newPassword,
+      })
 
       setPasswordForm({ oldPassword: '', newPassword: '', confirmPassword: '' })
-      setChangePasswordStatus({ type: 'success', message: 'Password changed successfully. Logging out...' })
+      setChangePasswordStatus({
+        type: 'success',
+        message: 'Password changed successfully. Logging out...',
+      })
 
-      // Force fresh login after password update.
-      localStorage.removeItem('authUser')
-      localStorage.removeItem('authTokens')
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('refresh_token')
-      localStorage.removeItem('user_type')
-      window.dispatchEvent(new Event('auth-changed'))
+      try {
+        await tenantLogout()
+      } catch {
+        // Ignore logout API errors; local session is cleared below.
+      }
+      clearTenantAuthLocal()
 
       window.alert('Password changed successfully. Please login with your new credentials.')
       navigate('/login', { replace: true })
     } catch (error) {
       console.error('Error changing password:', error)
-      const apiData = error.response?.data
-      const message =
-        apiData?.message ||
-        apiData?.detail ||
-        (Array.isArray(apiData?.new_password) ? apiData.new_password[0] : '') ||
-        'Unable to change password. Please try again.'
-      setChangePasswordStatus({ type: 'error', message })
+      setChangePasswordStatus({
+        type: 'error',
+        message: error?.message || 'Unable to change password. Please try again.',
+      })
     } finally {
       setIsChangingPassword(false)
     }

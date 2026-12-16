@@ -1,8 +1,86 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { FiChevronLeft, FiChevronRight, FiSearch, FiGrid, FiList } from 'react-icons/fi';
+import { getTenantHeaders } from '../../../utils/tenantHeader';
 
 const YEAR = new Date().getFullYear();
+
+const LS_COLUMN_ORDER = 'attendanceMaster_columnOrder';
+const LS_COLUMN_VIS = 'attendanceMaster_columnVisibility';
+
+const SELECTABLE_COLUMNS = [
+  { key: 'empId', label: 'Emp ID' },
+  { key: 'name', label: 'Name' },
+  { key: 'mobile', label: 'Mobile' },
+  { key: 'baseSalary', label: 'Base Salary' },
+  { key: 'daysPresent', label: 'Days Present' },
+  { key: 'daysAbsent', label: 'Days Absent' },
+  { key: 'sal', label: 'Salary' },
+  { key: 'paid', label: 'Paid' },
+  { key: 'staffStatus', label: 'Current status' },
+  { key: 'balance', label: 'Balance' },
+];
+
+const DEFAULT_COLUMN_ORDER = SELECTABLE_COLUMNS.map((c) => c.key);
+
+/** Sort/filter only on Name + Current status. */
+const SORT_FIELD_BY_COL = {
+  name: 'first_name',
+  staffStatus: 'status',
+};
+
+const TEXT_FILTER_COLS = new Set(['name']);
+const STATUS_FILTER_COLS = new Set(['staffStatus']);
+const RANGE_FILTER_COLS = new Set([]);
+
+const RANGE_API_BY_COL = {};
+
+const TEXT_API_BY_COL = {
+  name: 'first_name__icontains',
+};
+
+const HEADER_MENU_COLS = new Set(['name', 'staffStatus']);
+
+const loadJson = (key, fallback) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+};
+
+const mergeColumnOrder = () => {
+  const saved = loadJson(LS_COLUMN_ORDER, null);
+  if (!Array.isArray(saved)) return [...DEFAULT_COLUMN_ORDER];
+  const known = new Set(DEFAULT_COLUMN_ORDER);
+  const next = saved.filter((k) => known.has(k));
+  for (const k of DEFAULT_COLUMN_ORDER) {
+    if (!next.includes(k)) next.push(k);
+  }
+  return next;
+};
+
+const reorderColumns = (order, fromId, toId) => {
+  if (!fromId || !toId || fromId === toId) return order;
+  const next = [...order];
+  const fromIdx = next.indexOf(fromId);
+  const toIdx = next.indexOf(toId);
+  if (fromIdx < 0 || toIdx < 0) return order;
+  next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, fromId);
+  return next;
+};
+
+const appendQuery = (url, params = {}) => {
+  const u = new URL(url);
+  Object.entries(params).forEach(([k, v]) => {
+    if (v === '' || v == null) return;
+    u.searchParams.set(k, String(v));
+  });
+  return u.toString();
+};
 
 const isLeapYear = (year) => {
   // Gregorian leap year rules
@@ -76,6 +154,20 @@ const AttendanceMaster = () => {
   const [selectedRowsById, setSelectedRowsById] = useState({});
   const [showColumnChooser, setShowColumnChooser] = useState(false);
   const columnChooserRef = useRef(null);
+  const headerMenuRef = useRef(null);
+  const [columnOrder, setColumnOrder] = useState(mergeColumnOrder);
+  const [visibleCols, setVisibleCols] = useState(() => {
+    const saved = loadJson(LS_COLUMN_VIS, null);
+    const base = Object.fromEntries(DEFAULT_COLUMN_ORDER.map((k) => [k, true]));
+    if (!saved || typeof saved !== 'object') return base;
+    return { ...base, ...saved };
+  });
+  const [dragColId, setDragColId] = useState(null);
+  const [openHeaderMenu, setOpenHeaderMenu] = useState(null);
+  const [sortBy, setSortBy] = useState('');
+  const [sortDir, setSortDir] = useState('asc');
+  const [columnFilters, setColumnFilters] = useState({});
+  const [draftFilters, setDraftFilters] = useState({});
 
   useEffect(() => {
     const nextMidnight = new Date(now);
@@ -116,21 +208,54 @@ const AttendanceMaster = () => {
     if (!isAllPageSize) return pageSize;
     return Math.max(1, Number(apiMeta.count) || pageSize);
   }, [isAllPageSize, apiMeta.count, pageSize]);
-  const selectableColumns = [
-    { key: 'empId', label: 'Emp ID' },
-    { key: 'name', label: 'Name' },
-    { key: 'mobile', label: 'Mobile' },
-    { key: 'baseSalary', label: 'Base Salary' },
-    { key: 'daysPresent', label: 'Days Present' },
-    { key: 'daysAbsent', label: 'Days Absent' },
-    { key: 'sal', label: 'Salary' },
-    { key: 'paid', label: 'Paid' },
-    { key: 'staffStatus', label: 'Staff status' },
-    { key: 'balance', label: 'Balance' },
-  ];
-  const [visibleCols, setVisibleCols] = useState(() =>
-    Object.fromEntries(selectableColumns.map((c) => [c.key, true]))
+  const selectableColumns = SELECTABLE_COLUMNS;
+  const orderedVisibleCols = useMemo(
+    () => columnOrder.filter((key) => visibleCols[key] !== false),
+    [columnOrder, visibleCols]
   );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LS_COLUMN_ORDER, JSON.stringify(columnOrder));
+    } catch {
+      /* ignore */
+    }
+  }, [columnOrder]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LS_COLUMN_VIS, JSON.stringify(visibleCols));
+    } catch {
+      /* ignore */
+    }
+  }, [visibleCols]);
+
+  const apiQueryExtras = useMemo(() => {
+    const params = {};
+    if (sortBy) {
+      params.sort_by = sortBy;
+      params.sort_dir = sortDir === 'desc' ? 'desc' : 'asc';
+    }
+    Object.entries(columnFilters).forEach(([colKey, value]) => {
+      if (value == null || value === '') return;
+      if (TEXT_FILTER_COLS.has(colKey)) {
+        const apiKey = TEXT_API_BY_COL[colKey];
+        if (apiKey && String(value).trim()) params[apiKey] = String(value).trim();
+        return;
+      }
+      if (STATUS_FILTER_COLS.has(colKey) && (value === 'active' || value === 'inactive')) {
+        params.status = value;
+        return;
+      }
+      if (RANGE_FILTER_COLS.has(colKey) && typeof value === 'object') {
+        const keys = RANGE_API_BY_COL[colKey];
+        if (!keys) return;
+        if (value.min !== '' && value.min != null) params[keys.gte] = value.min;
+        if (value.max !== '' && value.max != null) params[keys.lte] = value.max;
+      }
+    });
+    return params;
+  }, [sortBy, sortDir, columnFilters]);
 
   const getBalanceLabel = (row) => {
     const ex = toNum(row.excess_balance);
@@ -185,14 +310,37 @@ const AttendanceMaster = () => {
       setIsLoading(true);
       try {
         const ym = `${activeMonth.year}-${pad2(activeMonth.month + 1)}`;
-        const pagingParams = `&page=${page}&page_size=${effectivePageSize}`;
-        const searchParams = searchTerm ? `&search=${encodeURIComponent(searchTerm)}` : '';
-        const salaryUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/analytics/salary/?start_date__gte=${activeMonth.startDate}&end_date__lte=${activeMonth.endDate}${pagingParams}${searchParams}`;
-        const attendanceUrl = `${import.meta.env.VITE_BASEURL_CARE}/api/analytics/attendance/?start_month=${ym}&end_month=${ym}${pagingParams}${searchParams}`;
+        const sharedParams = {
+          page,
+          page_size: effectivePageSize,
+          ...(searchTerm ? { search: searchTerm } : {}),
+          ...apiQueryExtras,
+        };
+        const salaryUrl = appendQuery(
+          `${import.meta.env.VITE_BASEURL_CARE}/api/analytics/salary/`,
+          {
+            start_date__gte: activeMonth.startDate,
+            end_date__lte: activeMonth.endDate,
+            ...sharedParams,
+          }
+        );
+        const attendanceUrl = appendQuery(
+          `${import.meta.env.VITE_BASEURL_CARE}/api/analytics/attendance/`,
+          {
+            start_month: ym,
+            end_month: ym,
+            ...sharedParams,
+          }
+        );
+        const headers = {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: 'application/json',
+          ...getTenantHeaders(),
+        };
 
         const [salaryRes, attendanceRes] = await Promise.all([
-          axios.get(salaryUrl, { headers: { Authorization: `Bearer ${accessToken}` } }),
-          axios.get(attendanceUrl, { headers: { Authorization: `Bearer ${accessToken}` } }).catch((err) => {
+          axios.get(salaryUrl, { headers }),
+          axios.get(attendanceUrl, { headers }).catch((err) => {
             console.error('Error fetching daily attendance:', err);
             return { data: { results: [] } };
           }),
@@ -274,7 +422,7 @@ const AttendanceMaster = () => {
       }
     };
     fetchSalary();
-  }, [activeMonth, page, pageSize, searchTerm, effectivePageSize]);
+  }, [activeMonth, page, pageSize, searchTerm, effectivePageSize, apiQueryExtras]);
 
   const filtered = useMemo(() => {
     return rows.filter((r) => {
@@ -355,16 +503,176 @@ const AttendanceMaster = () => {
     setVisibleCols((prev) => ({ ...prev, [colKey]: !prev[colKey] }));
   };
 
+  const colLabel = (key) =>
+    SELECTABLE_COLUMNS.find((c) => c.key === key)?.label || key;
+
+  const isColSorted = (colKey) => SORT_FIELD_BY_COL[colKey] === sortBy;
+
+  const isColFiltered = (colKey) => {
+    const v = columnFilters[colKey];
+    if (v == null || v === '') return false;
+    if (typeof v === 'object') {
+      return (v.min !== '' && v.min != null) || (v.max !== '' && v.max != null);
+    }
+    return true;
+  };
+
+  const applySort = (colKey, dir) => {
+    const field = SORT_FIELD_BY_COL[colKey];
+    if (!field) return;
+    setSortBy(field);
+    setSortDir(dir);
+    setPage(1);
+    setOpenHeaderMenu(null);
+  };
+
+  const clearSort = () => {
+    setSortBy('');
+    setSortDir('asc');
+    setPage(1);
+    setOpenHeaderMenu(null);
+  };
+
+  const openColMenu = (colKey) => {
+    setOpenHeaderMenu((prev) => (prev === colKey ? null : colKey));
+    const current = columnFilters[colKey];
+    if (RANGE_FILTER_COLS.has(colKey)) {
+      setDraftFilters((prev) => ({
+        ...prev,
+        [colKey]: {
+          min: current?.min ?? '',
+          max: current?.max ?? '',
+        },
+      }));
+    } else {
+      setDraftFilters((prev) => ({
+        ...prev,
+        [colKey]: current ?? '',
+      }));
+    }
+  };
+
+  const applyColumnFilter = (colKey) => {
+    const draft = draftFilters[colKey];
+    setColumnFilters((prev) => {
+      const next = { ...prev };
+      if (RANGE_FILTER_COLS.has(colKey)) {
+        const min = draft?.min ?? '';
+        const max = draft?.max ?? '';
+        if (min === '' && max === '') delete next[colKey];
+        else next[colKey] = { min, max };
+      } else if (draft === '' || draft == null) {
+        delete next[colKey];
+      } else {
+        next[colKey] = draft;
+      }
+      return next;
+    });
+    setPage(1);
+    setOpenHeaderMenu(null);
+  };
+
+  const clearColumnFilter = (colKey) => {
+    setColumnFilters((prev) => {
+      const next = { ...prev };
+      delete next[colKey];
+      return next;
+    });
+    setDraftFilters((prev) => {
+      const next = { ...prev };
+      delete next[colKey];
+      return next;
+    });
+    setPage(1);
+    setOpenHeaderMenu(null);
+  };
+
+  const clearAllColumnFilters = () => {
+    setColumnFilters({});
+    setDraftFilters({});
+    setSortBy('');
+    setSortDir('asc');
+    setPage(1);
+  };
+
+  const hasActiveColumnQuery =
+    Boolean(sortBy) || Object.keys(columnFilters).length > 0;
+
+  const renderCellValue = (colKey, r) => {
+    switch (colKey) {
+      case 'empId':
+        return <td key={colKey} className="px-2 py-1 text-gray-700">{r.empId}</td>;
+      case 'name':
+        return <td key={colKey} className="px-2 py-1 text-gray-900">{r.name}</td>;
+      case 'mobile':
+        return <td key={colKey} className="px-2 py-1 text-gray-600">{r.mobile}</td>;
+      case 'baseSalary':
+        return (
+          <td key={colKey} className="px-2 py-1 font-medium text-cyan-600">
+            {toINR(r.base_sal)}
+          </td>
+        );
+      case 'daysPresent':
+        return (
+          <td key={colKey} className="px-2 py-1 font-medium text-emerald-600">
+            {r.present}
+          </td>
+        );
+      case 'daysAbsent':
+        return (
+          <td key={colKey} className="px-2 py-1 font-medium text-red-600">
+            {r.absent}
+          </td>
+        );
+      case 'sal':
+        return (
+          <td key={colKey} className="px-2 py-1 text-indigo-700">
+            {toINR(r.sal)}
+          </td>
+        );
+      case 'paid':
+        return (
+          <td key={colKey} className="px-2 py-1 text-emerald-600">
+            {toINR(r.paid)}
+          </td>
+        );
+      case 'staffStatus':
+        return (
+          <td key={colKey} className="px-2 py-1 text-gray-700">
+            {staffStatusLabel(r)}
+          </td>
+        );
+      case 'balance':
+        return (
+          <td key={colKey} className="px-2 py-1 text-red-600">
+            {getBalanceLabel(r)}
+          </td>
+        );
+      default:
+        return null;
+    }
+  };
+
   useEffect(() => {
     const onMouseDown = (event) => {
-      if (!showColumnChooser) return;
-      if (columnChooserRef.current && !columnChooserRef.current.contains(event.target)) {
+      if (
+        showColumnChooser &&
+        columnChooserRef.current &&
+        !columnChooserRef.current.contains(event.target)
+      ) {
         setShowColumnChooser(false);
+      }
+      if (
+        openHeaderMenu &&
+        headerMenuRef.current &&
+        !headerMenuRef.current.contains(event.target)
+      ) {
+        setOpenHeaderMenu(null);
       }
     };
     document.addEventListener('mousedown', onMouseDown);
     return () => document.removeEventListener('mousedown', onMouseDown);
-  }, [showColumnChooser]);
+  }, [showColumnChooser, openHeaderMenu]);
 
   const stats = useMemo(() => {
     const totals = apiMeta.summary?.totals;
@@ -774,6 +1082,15 @@ const AttendanceMaster = () => {
           >
             Clear Selection ({selectedCount})
           </button>
+          {hasActiveColumnQuery ? (
+            <button
+              type="button"
+              onClick={clearAllColumnFilters}
+              className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 hover:bg-amber-100"
+            >
+              Clear sort/filters
+            </button>
+          ) : null}
           <div className="relative" ref={columnChooserRef}>
             <button
               type="button"
@@ -783,17 +1100,43 @@ const AttendanceMaster = () => {
               Column Chooser
             </button>
             {showColumnChooser && (
-              <div className="absolute right-0 z-20 mt-1 w-44 rounded border border-gray-200 bg-white p-2 shadow">
-                {selectableColumns.map((col) => (
-                  <label key={col.key} className="flex items-center gap-2 py-1 text-xs text-gray-700">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(visibleCols[col.key])}
-                      onChange={() => toggleColumn(col.key)}
-                    />
-                    {col.label}
-                  </label>
-                ))}
+              <div className="absolute right-0 z-20 mt-1 max-h-72 w-56 overflow-y-auto rounded border border-gray-200 bg-white p-2 shadow">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+                  Choose columns
+                </p>
+                <p className="mb-2 text-[10px] text-gray-400">
+                  Drag table headers to reorder.
+                </p>
+                {columnOrder.map((key) => {
+                  const col = selectableColumns.find((c) => c.key === key);
+                  if (!col) return null;
+                  return (
+                    <label
+                      key={col.key}
+                      className="flex items-center gap-2 py-1 text-xs text-gray-700"
+                      draggable
+                      onDragStart={() => setDragColId(col.key)}
+                      onDragEnd={() => setDragColId(null)}
+                      onDragOver={(e) => {
+                        if (!dragColId || dragColId === col.key) return;
+                        e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setColumnOrder((prev) => reorderColumns(prev, dragColId, col.key));
+                        setDragColId(null);
+                      }}
+                    >
+                      <span className="cursor-grab text-gray-300">⋮⋮</span>
+                      <input
+                        type="checkbox"
+                        checked={visibleCols[col.key] !== false}
+                        onChange={() => toggleColumn(col.key)}
+                      />
+                      {col.label}
+                    </label>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -824,30 +1167,256 @@ const AttendanceMaster = () => {
                       aria-label="Select all rows on this page"
                     />
                   </th>
-                  {visibleCols.empId && <th className="px-2 py-1.5 text-left">Emp ID</th>}
-                  {visibleCols.name && <th className="px-2 py-1.5 text-left">Name</th>}
-                  {visibleCols.mobile && <th className="px-2 py-1.5 text-left">Mobile</th>}
-                  {visibleCols.baseSalary && <th className="px-2 py-1.5 text-left">Base Salary</th>}
-                  {visibleCols.daysPresent && <th className="px-2 py-1.5 text-left">Days Present</th>}
-                  {visibleCols.daysAbsent && <th className="px-2 py-1.5 text-left">Days Absent</th>}
-                  {visibleCols.sal && <th className="px-2 py-1.5 text-left">Salary</th>}
-                  {visibleCols.paid && <th className="px-2 py-1.5 text-left">Paid</th>}
-                  {visibleCols.staffStatus && <th className="px-2 py-1.5 text-left">Current status</th>}
-                  {visibleCols.balance && <th className="px-2 py-1.5 text-left">Balance</th>}
+                  {orderedVisibleCols.map((colKey) => {
+                    const sorted = isColSorted(colKey);
+                    const filteredCol = isColFiltered(colKey);
+                    const hasMenu = HEADER_MENU_COLS.has(colKey);
+                    const menuOpen = hasMenu && openHeaderMenu === colKey;
+                    return (
+                      <th
+                        key={colKey}
+                        draggable
+                        onDragStart={(e) => {
+                          setDragColId(colKey);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragEnd={() => setDragColId(null)}
+                        onDragOver={(e) => {
+                          if (!dragColId || dragColId === colKey) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setColumnOrder((prev) => reorderColumns(prev, dragColId, colKey));
+                          setDragColId(null);
+                        }}
+                        className={`relative px-2 py-1.5 text-left whitespace-nowrap ${
+                          dragColId === colKey ? 'bg-indigo-50' : ''
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <span className="cursor-grab text-gray-300" title="Drag to reorder">
+                            ⋮⋮
+                          </span>
+                          <span
+                            className={
+                              sorted || filteredCol ? 'font-semibold text-indigo-700' : undefined
+                            }
+                          >
+                            {colLabel(colKey)}
+                            {sorted ? (sortDir === 'desc' ? ' ↓' : ' ↑') : ''}
+                            {filteredCol ? ' ●' : ''}
+                          </span>
+                          {hasMenu ? (
+                            <button
+                              type="button"
+                              draggable={false}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openColMenu(colKey);
+                              }}
+                              className={`inline-flex h-4 w-4 items-center justify-center rounded text-[9px] hover:bg-indigo-100 ${
+                                sorted || filteredCol ? 'text-indigo-600' : 'text-gray-400'
+                              }`}
+                              title="Sort / filter"
+                              aria-label={`Sort or filter ${colLabel(colKey)}`}
+                              aria-expanded={menuOpen}
+                            >
+                              ▼
+                            </button>
+                          ) : null}
+                        </span>
+                        {menuOpen ? (
+                          <div
+                            ref={headerMenuRef}
+                            className="absolute left-0 top-full z-30 mt-1 min-w-[11rem] rounded-md border border-gray-200 bg-white p-2 text-left shadow-lg"
+                            onMouseDown={(e) => e.stopPropagation()}
+                          >
+                            {SORT_FIELD_BY_COL[colKey] ? (
+                              <div className="mb-2 space-y-0.5 border-b border-gray-100 pb-2">
+                                <p className="mb-1 text-[10px] font-semibold uppercase text-gray-500">
+                                  Sort
+                                </p>
+                                <button
+                                  type="button"
+                                  className="block w-full rounded px-2 py-1 text-left text-[11px] hover:bg-indigo-50"
+                                  onClick={() => applySort(colKey, 'asc')}
+                                >
+                                  Ascending
+                                </button>
+                                <button
+                                  type="button"
+                                  className="block w-full rounded px-2 py-1 text-left text-[11px] hover:bg-indigo-50"
+                                  onClick={() => applySort(colKey, 'desc')}
+                                >
+                                  Descending
+                                </button>
+                                {sorted ? (
+                                  <button
+                                    type="button"
+                                    className="block w-full rounded px-2 py-1 text-left text-[11px] text-rose-600 hover:bg-rose-50"
+                                    onClick={clearSort}
+                                  >
+                                    Clear sort
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            {TEXT_FILTER_COLS.has(colKey) ? (
+                              <div className="space-y-1.5">
+                                <p className="text-[10px] font-semibold uppercase text-gray-500">
+                                  Filter
+                                </p>
+                                <input
+                                  type="text"
+                                  value={draftFilters[colKey] ?? ''}
+                                  onChange={(e) =>
+                                    setDraftFilters((prev) => ({
+                                      ...prev,
+                                      [colKey]: e.target.value,
+                                    }))
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') applyColumnFilter(colKey);
+                                  }}
+                                  placeholder={`Filter ${colLabel(colKey)}`}
+                                  className="w-full rounded border border-gray-300 px-2 py-1 text-[11px] outline-none focus:border-indigo-500"
+                                />
+                                <div className="flex gap-1">
+                                  <button
+                                    type="button"
+                                    className="rounded bg-indigo-600 px-2 py-1 text-[10px] font-semibold text-white"
+                                    onClick={() => applyColumnFilter(colKey)}
+                                  >
+                                    Apply
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="rounded border border-gray-300 px-2 py-1 text-[10px] text-gray-600"
+                                    onClick={() => clearColumnFilter(colKey)}
+                                  >
+                                    Clear
+                                  </button>
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {STATUS_FILTER_COLS.has(colKey) ? (
+                              <div className="space-y-1.5">
+                                <p className="text-[10px] font-semibold uppercase text-gray-500">
+                                  Filter
+                                </p>
+                                {[
+                                  { value: 'active', label: 'Active' },
+                                  { value: 'inactive', label: 'Inactive' },
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    className={`block w-full rounded px-2 py-1 text-left text-[11px] hover:bg-indigo-50 ${
+                                      columnFilters[colKey] === opt.value
+                                        ? 'bg-indigo-50 font-semibold text-indigo-700'
+                                        : ''
+                                    }`}
+                                    onClick={() => {
+                                      setDraftFilters((prev) => ({
+                                        ...prev,
+                                        [colKey]: opt.value,
+                                      }));
+                                      setColumnFilters((prev) => ({
+                                        ...prev,
+                                        [colKey]: opt.value,
+                                      }));
+                                      setPage(1);
+                                      setOpenHeaderMenu(null);
+                                    }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  className="block w-full rounded px-2 py-1 text-left text-[11px] text-rose-600 hover:bg-rose-50"
+                                  onClick={() => clearColumnFilter(colKey)}
+                                >
+                                  Clear filter
+                                </button>
+                              </div>
+                            ) : null}
+
+                            {RANGE_FILTER_COLS.has(colKey) ? (
+                              <div className="space-y-1.5">
+                                <p className="text-[10px] font-semibold uppercase text-gray-500">
+                                  Filter range
+                                </p>
+                                <div className="flex gap-1">
+                                  <input
+                                    type="number"
+                                    value={draftFilters[colKey]?.min ?? ''}
+                                    onChange={(e) =>
+                                      setDraftFilters((prev) => ({
+                                        ...prev,
+                                        [colKey]: {
+                                          ...(prev[colKey] || {}),
+                                          min: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                    placeholder="Min"
+                                    className="w-full rounded border border-gray-300 px-2 py-1 text-[11px] outline-none focus:border-indigo-500"
+                                  />
+                                  <input
+                                    type="number"
+                                    value={draftFilters[colKey]?.max ?? ''}
+                                    onChange={(e) =>
+                                      setDraftFilters((prev) => ({
+                                        ...prev,
+                                        [colKey]: {
+                                          ...(prev[colKey] || {}),
+                                          max: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                    placeholder="Max"
+                                    className="w-full rounded border border-gray-300 px-2 py-1 text-[11px] outline-none focus:border-indigo-500"
+                                  />
+                                </div>
+                                <div className="flex gap-1">
+                                  <button
+                                    type="button"
+                                    className="rounded bg-indigo-600 px-2 py-1 text-[10px] font-semibold text-white"
+                                    onClick={() => applyColumnFilter(colKey)}
+                                  >
+                                    Apply
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="rounded border border-gray-300 px-2 py-1 text-[10px] text-gray-600"
+                                    onClick={() => clearColumnFilter(colKey)}
+                                  >
+                                    Clear
+                                  </button>
+                                </div>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </th>
+                    );
+                  })}
                   {dayCols.map((d) => (
-                    <th key={d} className="px-1 py-1.5 text-center text-[10px]">{d}</th>
+                    <th key={d} className="px-1 py-1.5 text-center text-[10px]">
+                      {d}
+                    </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((r) => (
                   <tr key={r.id} className="border-b border-gray-100 hover:bg-gray-50">
-                    {(() => {
-                      const salAmount = r.sal;
-                      const paidAmount = r.paid;
-                      const balanceLabel = getBalanceLabel(r);
-                      return (
-                        <>
                     <td className="px-2 py-1 text-center">
                       <input
                         type="checkbox"
@@ -856,16 +1425,7 @@ const AttendanceMaster = () => {
                         aria-label={`Select ${r.name}`}
                       />
                     </td>
-                    {visibleCols.empId && <td className="px-2 py-1 text-gray-700">{r.empId}</td>}
-                    {visibleCols.name && <td className="px-2 py-1 text-gray-900">{r.name}</td>}
-                    {visibleCols.mobile && <td className="px-2 py-1 text-gray-600">{r.mobile}</td>}
-                    {visibleCols.baseSalary && <td className="px-2 py-1 text-cyan-600 font-medium">{toINR(r.base_sal)}</td>}
-                    {visibleCols.daysPresent && <td className="px-2 py-1 text-emerald-600 font-medium">{r.present}</td>}
-                    {visibleCols.daysAbsent && <td className="px-2 py-1 text-red-600 font-medium">{r.absent}</td>}
-                    {visibleCols.sal && <td className="px-2 py-1 text-indigo-700">{toINR(salAmount)}</td>}
-                    {visibleCols.paid && <td className="px-2 py-1 text-emerald-600">{toINR(paidAmount)}</td>}
-                    {visibleCols.staffStatus && <td className="px-2 py-1 text-gray-700">{staffStatusLabel(r)}</td>}
-                    {visibleCols.balance && <td className="px-2 py-1 text-red-600">{balanceLabel}</td>}
+                    {orderedVisibleCols.map((colKey) => renderCellValue(colKey, r))}
                     {dayCols.map((d) => {
                       const v = getDayMark(r, d);
                       return (
@@ -887,9 +1447,6 @@ const AttendanceMaster = () => {
                         </td>
                       );
                     })}
-                        </>
-                      );
-                    })()}
                   </tr>
                 ))}
               </tbody>

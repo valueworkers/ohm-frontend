@@ -63,6 +63,35 @@ export async function resetPassword({ username, otp, newPassword }) {
   })
 }
 
+/** POST /api/auth/logout/ — body: { refresh } */
+export async function logout({ refresh } = {}) {
+  const token =
+    refresh ||
+    readAuthSession()?.refresh ||
+    (typeof localStorage !== 'undefined'
+      ? localStorage.getItem('refresh_token')
+      : null)
+  if (!token) return null
+
+  return apiRequest('api/auth/logout/', {
+    method: 'POST',
+    auth: true,
+    body: JSON.stringify({ refresh: token }),
+  })
+}
+
+/** POST /api/auth/change-password/ — body: { old_password, new_password } */
+export async function changePassword({ oldPassword, newPassword } = {}) {
+  return apiRequest('api/auth/change-password/', {
+    method: 'POST',
+    auth: true,
+    body: JSON.stringify({
+      old_password: String(oldPassword || ''),
+      new_password: String(newPassword || ''),
+    }),
+  })
+}
+
 function buildDisplayName(user) {
   if (!user || typeof user !== 'object') return ''
   const full = String(user.full_name || '').trim()
